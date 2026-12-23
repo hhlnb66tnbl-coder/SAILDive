@@ -52,7 +52,7 @@ function findUpdate(releases, current, platform, arch) {
       ],
     }[platform];
     if (!target) continue;
-    const prefix = "Opensky-" + version + "-";
+    const prefix = "SAILDive-" + version + "-";
     const file = prefix + target[0];
     const manual =
       platform === "linux"
@@ -105,7 +105,7 @@ function installsItself({
   if (platform === "darwin")
     return !/^\/Volumes\/|\/AppTranslocation\//.test(execPath);
   if (platform === "win32")
-    return exists(path.join(path.dirname(execPath), "Uninstall Opensky.exe"));
+    return exists(path.join(path.dirname(execPath), "Uninstall SAILDive.exe"));
   return !!env.APPIMAGE && writable(path.dirname(env.APPIMAGE));
 }
 
@@ -180,7 +180,7 @@ class Updates {
     const response = await this.request(catalog, {
       headers: {
         Accept: "application/vnd.github+json",
-        "User-Agent": "Opensky-update-check",
+        "User-Agent": "SAILDive-update-check",
       },
       redirect: "error",
       signal: AbortSignal.timeout(12000),

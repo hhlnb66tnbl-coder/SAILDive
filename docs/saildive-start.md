@@ -22,6 +22,10 @@ npm start
 
 不要为安装临时关闭 Windows 安全防护。若下载失败，确认网络能访问所提示的官方依赖地址并重试对应步骤；不要使用不明安装包。语音引擎及本地视觉服务需要额外准备，参见 [中文 ASR 配置](saildive-asr.md)；需要上游运行时时按 README 的 `npm run servers` 操作。
 
+### 从 Windows OpenSky 安装迁移配置
+
+SAILDive 的 Windows 构建使用独立的 `SAILDive.exe`、应用 ID `app.saildive.desktop` 和 `%APPDATA%\SAILDive` 用户数据目录。退出原应用后，在同一个 Windows 用户账户内将原 `%APPDATA%\Opensky` 数据迁移到新的目录。先备份两个目录，遇到已有 SAILDive 配置时不要覆盖。可选语音模型和运行时位于安装资源目录，需单独迁移。源码仓库不包含用户配置或凭据。
+
 ## 2. 先验证文字指令，再启用语音
 
 1. 在首次设置界面可以先选择稍后配置 AI。打开指令栏并输入 `label Hello`，应显示短暂的提示标签。

@@ -10,7 +10,7 @@ const { translate } = require("../app/i18n");
 const release = (version, ...names) => ({
   tag_name: "v" + version,
   assets: names.map((name) => ({
-    name: name.startsWith("latest") ? name : "Opensky-" + version + "-" + name,
+    name: name.startsWith("latest") ? name : "SAILDive-" + version + "-" + name,
     state: "uploaded",
   })),
 });
@@ -19,7 +19,7 @@ const manifest = {
   version: "0.10.1",
   files: [
     {
-      url: "Opensky-0.10.1-mac-arm64.zip",
+      url: "SAILDive-0.10.1-mac-arm64.zip",
       sha512: Buffer.alloc(64).toString("base64"),
     },
   ],
@@ -94,7 +94,7 @@ function fixture(answers, overrides = {}) {
     request: async (url) => {
       assert.match(
         url,
-        /^https:\/\/api.github.com\/repos\/saadkamal\/opensky\/releases\?/,
+        /^https:\/\/api.github.com\/repos\/hhlnb66tnbl-coder\/SAILDive\/releases\?/,
       );
       return Response.json([mac]);
     },
@@ -119,7 +119,7 @@ test("download and restart are separate user choices", async () => {
   assert.equal(engine.autoDownload, false);
   assert.ok(
     events.includes(
-      "https://github.com/saadkamal/opensky/releases/download/v0.10.1/",
+      "https://github.com/hhlnb66tnbl-coder/SAILDive/releases/download/v0.10.1/",
     ),
   );
   assert.ok(!events.includes("install"));
@@ -142,7 +142,7 @@ test("Chinese update prompts preserve version numbers and the choice to defer", 
     });
     await client.check();
     assert.equal(prompt.action, download);
-    assert.match(prompt.title, /Opensky 0\.10\.1/);
+    assert.match(prompt.title, /SAILDive 0\.10\.1/);
     assert.match(prompt.text, /0\.6\.2/);
     assert.deepEqual(events, []);
   }
@@ -168,7 +168,7 @@ test("a source build only opens the official release page", async () => {
   await client.check();
   assert.equal(
     target,
-    "https://github.com/saadkamal/opensky/releases/tag/v0.10.1",
+    "https://github.com/hhlnb66tnbl-coder/SAILDive/releases/tag/v0.10.1",
   );
   assert.deepEqual(events, ["View release"]);
 });
@@ -184,7 +184,7 @@ async function daily(answers = [], overrides = {}) {
   return { ...all, offers };
 }
 const address =
-  "https://github.com/saadkamal/opensky/releases/download/v0.10.1/";
+  "https://github.com/hhlnb66tnbl-coder/SAILDive/releases/download/v0.10.1/";
 test("a daily check downloads quietly and then offers a restart", async () => {
   const shown = [];
   const { client, events, engine, offers } = await daily([], {
@@ -223,7 +223,7 @@ test("a restart waits until Opensky has nothing to do", async () => {
   await client.restart();
   assert.deepEqual(events.slice(-2), ["stop", "install"]);
 });
-test("a copy that can’t replace itself gets a link and no download", async () => {
+test("a copy that can鈥檛 replace itself gets a link and no download", async () => {
   let opened;
   const { client, events, offers } = await daily([], {
     installs: () => false,
@@ -238,10 +238,10 @@ test("a copy that can’t replace itself gets a link and no download", async () 
   await client.page();
   assert.equal(
     opened,
-    "https://github.com/saadkamal/opensky/releases/tag/v0.10.1",
+    "https://github.com/hhlnb66tnbl-coder/SAILDive/releases/tag/v0.10.1",
   );
 });
-test("Check now on a packaged copy that can’t install offers only the release page", async () => {
+test("Check now on a packaged copy that can鈥檛 install offers only the release page", async () => {
   const opened = [];
   const { client, events } = fixture([false, true], {
     installs: () => false,
@@ -253,7 +253,7 @@ test("Check now on a packaged copy that can’t install offers only the release 
   await client.check();
   assert.deepEqual(events, ["View release", "View release"]);
   assert.deepEqual(opened, [
-    "https://github.com/saadkamal/opensky/releases/tag/v0.10.1",
+    "https://github.com/hhlnb66tnbl-coder/SAILDive/releases/tag/v0.10.1",
   ]);
   assert.equal(client.ready, undefined);
 });
@@ -285,7 +285,7 @@ test("Check now joins a download that already started", async () => {
   await started.promise;
   shown.length = 0;
   await client.check();
-  assert.deepEqual(shown, [["Getting Opensky 0.10.1", 0]]);
+  assert.deepEqual(shown, [["Getting SAILDive 0.10.1", 0]]);
   file.resolve();
   await check;
   assert.deepEqual(events, [address, "Restart", "stop", "install"]);
@@ -297,7 +297,7 @@ test("a rejected update takes its offer back", async () => {
     if (event === "error") fail = listener;
   };
   await client.check(false);
-  fail(Error("The signature doesn’t match"));
+  fail(Error("The signature doesn鈥檛 match"));
   assert.equal(client.ready, null);
   assert.equal(client.offer, null);
   assert.deepEqual(offers, ["0.10.1", undefined]);
@@ -317,7 +317,7 @@ test("turning it off during the check stops before the download", async () => {
 });
 test("only an installed copy replaces itself", () => {
   const files = new Set([
-    "/Programs/Opensky/Uninstall Opensky.exe",
+    "/Programs/SAILDive/Uninstall SAILDive.exe",
     "/home/sam/Apps",
   ]);
   const installs = (platform, execPath, env = {}) =>
@@ -333,7 +333,7 @@ test("only an installed copy replaces itself", () => {
   // A disk image, or a download macOS runs from a read-only copy.
   assert.ok(!installs("darwin", "/Volumes/Opensky/" + app));
   assert.ok(!installs("darwin", "/private/var/x/AppTranslocation/1/d/" + app));
-  assert.ok(installs("win32", "/Programs/Opensky/Opensky.exe"));
+  assert.ok(installs("win32", "/Programs/SAILDive/SAILDive.exe"));
   assert.ok(!installs("win32", "/Downloads/Opensky/Opensky.exe"));
   const image = (folder) =>
     installs("linux", "/tmp/opensky", { APPIMAGE: folder + "/Opensky" });
@@ -444,7 +444,7 @@ test("download progress ignores non-finite percentages and clamps valid ones", a
   });
   await client.check();
   // Once when the download starts, then for every valid number.
-  const text = "Getting Opensky 0.10.1";
+  const text = "Getting SAILDive 0.10.1";
   assert.deepEqual(progress, [
     [text, 0],
     [text, 0],

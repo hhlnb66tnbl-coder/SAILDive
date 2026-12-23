@@ -1,5 +1,11 @@
 # Changelog
 
+## Windows native identity
+
+- Give the Windows build its own SAILDive executable, product metadata, AppUserModelID and profile directory.
+- Align installer and release asset names with SAILDive; use the independent repository update catalog.
+- Migrate previously installed Windows user data before first launch when replacing a localized OpenSky installation.
+
 ## UI refinement after the source preview
 
 - Morph the floating settings surface over 460ms with continuous height and width transitions; fade the outgoing panel as it folds.

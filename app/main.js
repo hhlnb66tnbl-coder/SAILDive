@@ -20,14 +20,14 @@ const waylandOnly = process.env.OPENSKY_WAYLAND_LOCAL === "1";
 const linux = process.platform === "linux";
 const driver = linux ? require("./linux").linux() : require("./native");
 const { wayland } = driver;
-// Keep the installed app identity/data folder for compatibility while
-// displaying the customized product name in native windows and menus.
+// The Windows build has its own executable, application identity and profile.
+// Existing profile data is migrated before the new installation is launched.
 if (process.platform === "win32") {
-  const userData = app.getPath("userData");
-  const sessionData = app.getPath("sessionData");
   app.setName("SAILDive");
-  app.setPath("userData", userData);
-  app.setPath("sessionData", sessionData);
+  const profile = require("node:path").join(app.getPath("appData"), "SAILDive");
+  app.setPath("userData", profile);
+  app.setPath("sessionData", profile);
+  app.setAppUserModelId("app.saildive.desktop");
 }
 if (waylandOnly && !wayland) {
   console.error(
@@ -255,7 +255,7 @@ const packagedPrograms = (name) =>
 // Chinese defaults to SenseVoice, falling back to the old X-ASR and Whisper
 // installs when a model is missing. Other languages keep the Whisper model
 // they used before. To force a backend set OPENSKY_ASR_BACKEND or create
-// %APPDATA%\Opensky\asr.json: {"backend":"whisper"|"xasr"|"sensevoice"}.
+// %APPDATA%\SAILDive\asr.json: {"backend":"whisper"|"xasr"|"sensevoice"}.
 function asrBackendChoice() {
   if (process.env.OPENSKY_ASR_BACKEND) return process.env.OPENSKY_ASR_BACKEND;
   try {
