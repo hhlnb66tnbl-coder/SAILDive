@@ -127,6 +127,7 @@ function windows() {
   const move = lib.func("int SetCursorPos(int, int)");
   const getCursor = lib.func("int GetCursorPos(void *)");
   const monitor = lib.func("void *MonitorFromRect(const void *, uint32_t)");
+  const windowMonitor = lib.func("void *MonitorFromWindow(void *, uint32_t)");
   const info = lib.func("int GetMonitorInfoW(void *, void *)");
   const mouse = lib.func(
     "void mouse_event(uint32_t, uint32_t, uint32_t, uint32_t, uintptr_t)",
@@ -162,6 +163,14 @@ function windows() {
     );
     if (!send(1, b, 40)) throw Error("Windows blocked input to this window.");
   }
+  function monitorBounds(handle) {
+    const data = Buffer.alloc(40);
+    data.writeUInt32LE(data.length);
+    if (!handle || !info(handle, data)) return null;
+    const x = data.readInt32LE(4), y = data.readInt32LE(8);
+    const width = data.readInt32LE(12) - x, height = data.readInt32LE(16) - y;
+    return width > 0 && height > 0 ? { x, y, width, height } : null;
+  }
   return {
     active,
     focus,
@@ -185,6 +194,12 @@ function windows() {
       if (!getCursor(p)) throw Error("Paused · The target changed. Ask again.");
       return { x: p.readInt32LE(0), y: p.readInt32LE(4) };
     },
+    monitorAt({ x, y }) {
+      const rect = Buffer.alloc(16);
+      [x, y, x + 1, y + 1].forEach((value, i) => rect.writeInt32LE(value, i * 4));
+      return monitorBounds(monitor(rect, 0));
+    },
+    foregroundMonitor(window) { return window ? monitorBounds(windowMonitor(window, 0)) : null; },
     // Electron rounds the size to whole DIPs. Use that estimate only to
     // identify the monitor, never to calculate an input coordinate.
     monitorPixels(estimate, scale = 1) {
@@ -216,6 +231,26 @@ function windows() {
       }
       throw Error("Display changed. Ask again.");
     },
+    // On the legacy screen-capture backend Chromium uses a display-device
+    // index. Match the actual native monitor device name, never source order.
+    screenNumber({ x, y }) {
+      const rect = Buffer.alloc(16);
+      [x, y, x + 1, y + 1].forEach((value, i) => rect.writeInt32LE(value, i * 4));
+      const handle = monitor(rect, 0);
+      const data = Buffer.alloc(104); // MONITORINFOEXW
+      data.writeUInt32LE(data.length);
+      if (!handle || !info(handle, data)) return null;
+      const name = data.toString("utf16le", 40).split("\0")[0].toLowerCase();
+      if (!name) return null;
+      const matches = [];
+      for (let i = 0; i < 64; i++) {
+        const record = Buffer.alloc(840);
+        record.writeUInt32LE(record.length);
+        if (!device(null, i, record, 0)) break;
+        if ((record.readUInt32LE(324) & 1) && record.toString("utf16le", 4, 68).split("\0")[0].toLowerCase() === name) matches.push(i);
+      }
+      return matches.length === 1 ? matches[0] : null;
+    },
     // The number Windows gives the main display, or null if that's unclear.
     // Chromium numbers the screens it captures in the same order.
     primaryScreen() {
@@ -246,7 +281,7 @@ function windows() {
     pin({ x, y }) {
       const area = Buffer.alloc(16);
       [x, y, x + 1, y + 1].forEach((v, i) => area.writeInt32LE(v, i * 4));
-      clip(area);
+      if (!clip(area)) throw Error("Windows could not hold the pointer at the target.");
     },
     unpin: () => clip(null),
     // The click also carries its own position.

@@ -1,7 +1,7 @@
 {
   "name": "saildive",
   "productName": "SAILDive",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "private": true,
   "description": "Windows-focused desktop automation with Chinese voice recognition",
   "author": "Saad Kamal and Opensky contributors",
@@ -100,7 +100,9 @@
             "whisper-server.exe",
             "whisper-server-compat.exe",
             "ggml-base-q5_1.bin",
-            "LICENSE"
+            "LICENSE",
+            "sensevoice/**",
+            "xasr/**"
           ]
         },
         {

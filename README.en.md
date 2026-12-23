@@ -6,12 +6,13 @@
 
 **A Windows 11–focused AI desktop automation project** with improved Chinese voice input, target verification and a sky-blue interface. SAILDive is an independent community fork of [OpenSky v0.9.9](https://github.com/saadkamal/opensky/tree/v0.9.9), maintained by `hhlnb66tnbl-coder`.
 
-> Source preview, based on 0.9.9. The changes were developed and tested on Windows 11. Clean-machine installer validation, other operating systems and individual cloud model compatibility are still pending. No verified one-click installer is being provided with this preview.
+> Windows x64 preview 0.9.10. Native clicks were tested on a Windows 11 2560×1440 desktop, with simulated mixed-DPI and multiple-monitor layouts. Download the unsigned [Windows setup preview](https://github.com/hhlnb66tnbl-coder/SAILDive/releases/tag/v0.9.10). It includes the upstream licensed icon, portable CPU X-ASR and Whisper; SenseVoice is optional. Real testing across additional computers is pending.
 
 ## What changed?
 
 | Area | SAILDive changes |
 | --- | --- |
+| Display adaptation | Automatically select the foreground monitor for each request, map to native physical pixels across mixed-DPI layouts, and reject mismatched capture geometry. |
 | Target precision | The DeepSeek path permits screenshots with a longest edge of up to 2560 px; close-ups, comparison regions, Windows UI Automation and window checks work together to reduce false target changes. |
 | Execution | Improved click regions, change detection, waits and result checks. Stop the operation when the target is invalid or the intended outcome cannot be verified. |
 | Voice continuity | After supported recoverable errors, end the current command and resume listening; manual Stop and action approvals remain separate. |

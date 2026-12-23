@@ -1,5 +1,14 @@
 # Changelog
 
+## SAILDive 0.9.10 · Windows display adaptation
+
+- Choose the foreground window’s monitor at the start of a Windows request, with an explicit monitor choice available in Settings. Invalidate an old capture stream when the selected monitor or layout changes.
+- Validate the native pixel rectangle of each monitor against per-display Electron DPI conversion, including negative origins and rotated layouts. Reject a captured frame with a conflicting aspect ratio.
+- Preserve fractional control centers, verify that the borrowed cursor reached the intended pixel, and reject out-of-range or unrepresentable absolute mouse coordinates.
+- Support relocatable local CPU speech runtimes for packaged models, in addition to existing Python venv installations.
+- The public preview uses licensed upstream icon artwork and X-ASR/Whisper. Optional SenseVoice weights may be prepared using the speech setup guide.
+
+
 ## Persistent voice transcript
 
 - Keep the recognized utterance visible through the current voice task and display tool status separately.

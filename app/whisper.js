@@ -154,7 +154,6 @@ const extras = {
   sensevoice: {
     files: [
       "sensevoice/server.py",
-      "sensevoice/venv/Scripts/python.exe",
       "sensevoice/model.int8.onnx",
       "sensevoice/tokens.txt",
     ],
@@ -172,7 +171,6 @@ const extras = {
   xasr: {
     files: [
       "xasr/server.py",
-      "xasr/venv/Scripts/python.exe",
       "xasr/model/encoder-480ms.onnx",
       "xasr/model/decoder-480ms.onnx",
       "xasr/model/joiner-480ms.onnx",
@@ -194,7 +192,17 @@ function backendAvailable(dir, platform, name) {
   if (name === "whisper")
     return files(platform).every((file) => existsSync(join(dir, file)));
   if (platform !== "win32" || !Object.hasOwn(extras, name)) return false;
-  return extras[name].files.every((file) => existsSync(join(dir, file)));
+  return extras[name].files.every((file) => existsSync(join(dir, file))) && !!speechProgram(dir, name);
+}
+
+// The packaged runtime is relocatable. Existing local venv installs still work.
+function speechProgram(dir, name) {
+  const portable = `${name}/python/python.exe`;
+  const suffix = name === "xasr" ? "314" : "312";
+  if ([portable, `${name}/python/python${suffix}.dll`, `${name}/python/python${suffix}._pth`,
+    `${name}/python/Lib/site-packages/numpy`, `${name}/python/Lib/site-packages/sherpa_onnx`].every(file => existsSync(join(dir, file)))) return portable;
+  const legacy = extras[name].program;
+  if (existsSync(join(dir, legacy))) return legacy;
 }
 
 // options.backend: "auto" (default), "sensevoice", "xasr" or "whisper".
@@ -210,7 +218,7 @@ class WhisperServer extends PackagedServer {
         : this.requested;
     if (this.backend !== "whisper" && !Object.hasOwn(extras, this.backend))
       throw Error("Unknown speech backend: " + this.backend);
-    if (extras[this.backend]) this.programs = [extras[this.backend].program];
+    if (extras[this.backend]) this.programs = [speechProgram(dir, this.backend) ?? extras[this.backend].program];
   }
   available() {
     return backendAvailable(this.dir, this.platform, this.backend);

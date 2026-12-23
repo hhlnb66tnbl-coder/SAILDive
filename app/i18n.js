@@ -1047,6 +1047,8 @@ const simplifiedChinese = {
   "Choose a screen": "选择屏幕",
   "Screen to share until you quit": "退出前要共享的屏幕",
   "Main screen": "主屏幕",
+  "Automatic screen": "自动选择屏幕",
+  "Follow the foreground window": "跟随本次指令开始时的前台窗口",
   "Screen {number}": "屏幕 {number}",
   "Choose a screen in Settings → More.": "在设置 → 更多中选择屏幕。",
   "Paused · Click the window on the shared screen, then carry on.":
@@ -1955,6 +1957,8 @@ const traditionalChinese = {
   "Choose a screen": "選擇螢幕",
   "Screen to share until you quit": "結束程式前要分享的螢幕",
   "Main screen": "主螢幕",
+  "Automatic screen": "自動選擇螢幕",
+  "Follow the foreground window": "跟隨本次指令開始時的前景視窗",
   "Screen {number}": "螢幕 {number}",
   "Choose a screen in Settings → More.": "在設定 → 更多中選擇螢幕。",
   "Paused · Click the window on the shared screen, then carry on.":

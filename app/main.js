@@ -148,7 +148,7 @@ const {
 } = require("./controls/review");
 const { paste } = require("./paste");
 const { portalDisplay, portalSource, relaunchX11 } = require("./gnome");
-const { createShare, WorkScreen } = require("./share");
+const { createShare, WorkScreen, physicalDisplay, automaticDisplay, sameRect } = require("./share");
 const { Login, LOGIN_FLAG } = require("./login");
 const {
   pointerMode,
@@ -384,7 +384,7 @@ function problem(message) {
   );
 }
 const primary = () => screen.getPrimaryDisplay();
-const workScreen = new WorkScreen(screen);
+const workScreen = new WorkScreen(screen, windows);
 const windowSupported =
   !waylandOnly && !compositor && !(linux && process.env.WAYLAND_DISPLAY);
 let candidate;
@@ -463,11 +463,22 @@ const monitorPixels = (display) => {
     if (display !== windowOnly.display()) throw Error(lostWindow);
     return windowOnly.pin.frame;
   }
-  return driver.monitorPixels(
-    screen.dipToScreenRect(null, display.bounds),
-    display.scaleFactor,
-  );
+  return physicalDisplay(screen, display, driver.monitorAt);
 };
+// Pin the selected monitor for this request, not for every individual click.
+// When the next request starts on another monitor, invalidate the old video
+// stream before any new frame can be used with the new coordinate origin.
+function selectWorkScreen() {
+  if (!windows || windowOnly.active || workScreen.id != null || numbers.active) return;
+  const foreground = driver.foregroundMonitor(bar?.isFocused() ? previous : driver.active());
+  const selected = automaticDisplay(screen, workScreen.all(), foreground, monitorPixels);
+  if (workScreen.follow(selected.id)) {
+    sharing.end();
+    ui("release");
+    clearOverlay();
+    refreshSettings();
+  }
+}
 const guard = new Guard({
   access: platformAccess((read) => marks.behind(read)),
   scope: windowOnly,
@@ -1481,7 +1492,10 @@ const sharing = createShare(async () => {
     types: ["screen"],
     thumbnailSize: { width: 0, height: 0 },
   });
-  if (!driver.gnome) return workScreen.source(sources, driver.primaryScreen);
+  if (!driver.gnome) return workScreen.source(sources, driver.primaryScreen, windows ? () => {
+    const { x, y, width, height } = monitorPixels(shared());
+    return driver.screenNumber({ x: x + Math.floor(width / 2), y: y + Math.floor(height / 2) });
+  } : undefined);
   return selected === driver.portal.bounds
     ? portalSource(sources, screen.getAllDisplays(), selected)
     : null;
@@ -1773,6 +1787,8 @@ async function captureMedia(kind, arg) {
     }
     return jpeg(img);
   }
+  const display = windows && !windowOnly.active ? shared() : null;
+  const expected = display && monitorPixels(display);
   return new Promise((resolve, reject) => {
     const id = ++requestId;
     const timer = setTimeout(
@@ -1782,8 +1798,15 @@ async function captureMedia(kind, arg) {
     requests.set(id, (value, error) => {
       clearTimeout(timer);
       requests.delete(id);
-      if (error) reject(Error(error));
-      else resolve(value);
+      if (error) return reject(Error(error));
+      try {
+        if (display) {
+          const now = shared();
+          if (now.id !== display.id || now.scaleFactor !== display.scaleFactor || now.rotation !== display.rotation || !sameRect(expected, monitorPixels(now)))
+            throw Error("Display changed. Ask again.");
+        }
+        resolve(value);
+      } catch (cause) { reject(cause); }
     });
     ui("media", {
       id,
@@ -1792,6 +1815,7 @@ async function captureMedia(kind, arg) {
       windowOnly: windowOnly.active,
       fresh: driver.gnome && kind === "record",
       maximum: windows && provider() === "deepseek" ? 2560 : 1440,
+      expected: expected && { width: expected.width, height: expected.height },
     });
   });
 }
@@ -2640,6 +2664,7 @@ function connect() {
         request = undefined;
         return tr("Type browser commands in the bar.");
       }
+      selectWorkScreen();
       rememberRequest(text);
       acted = false;
       return isWorkflow(text) ? runWorkflow(text, true) : undefined;
@@ -2717,6 +2742,9 @@ function connect() {
         handBack();
         clearBarCaptureProtection();
         visibility?.restore();
+        if (!live?.speech?.recognize) {
+          try { selectWorkScreen(); } catch (error) { stop(error.message); return; }
+        }
       }
       busy = true;
       ui("busy", true);
@@ -2895,6 +2923,7 @@ async function startListening(requested, automatic) {
     stop("Paused · Click the window you want to use, then try again.");
     return;
   }
+  selectWorkScreen();
   voice = true;
   ui("busy", false);
   presence?.setToolTip(listeningTip());
@@ -3362,6 +3391,7 @@ async function run(input, command) {
     if (!localWorkflow && (command === undefined || !compositor))
       ({ window, forced } = (await release()) ?? {});
     if (token !== epoch) return;
+    selectWorkScreen();
     // Keys must reach the window people came from, however they sent this.
     if (
       enterHeld ||
@@ -3635,6 +3665,7 @@ else
     function displayChanged(_, display, metrics) {
       if (bar.isDestroyed()) return;
       if (unchanged(display, metrics)) return position();
+      if (windows) { sharing.end(); ui("release"); }
       if (
         busy ||
         voice ||

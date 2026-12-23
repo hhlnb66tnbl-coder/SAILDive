@@ -42,6 +42,10 @@ class Pointer {
         await this.driver.move(place);
         await ready();
       }
+      if (this.driver.pin) {
+        const current = this.cursor();
+        if (current.x !== target.x || current.y !== target.y) throw Error("Display changed. Ask again.");
+      }
       await act(place);
       await this.delay(30);
     } finally {

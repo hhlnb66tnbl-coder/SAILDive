@@ -697,14 +697,14 @@ function capture() {
   return opening;
 }
 const frameCanvas = document.createElement("canvas");
-async function media(kind, arg, fresh = false, windowOnly = false, maximum = 1440) {
+async function media(kind, arg, fresh = false, windowOnly = false, maximum = 1440, expected) {
   if (fresh) {
     // Bind every GNOME recording to a new verified source. Leave the voice
     // session and any newer recording alone on failure or cancellation.
     releaseDisplay();
     const current = displayVersion;
     try {
-      return await media(kind, arg, false, windowOnly, maximum);
+      return await media(kind, arg, false, windowOnly, maximum, expected);
     } finally {
       if (current === displayVersion) releaseDisplay();
     }
@@ -737,6 +737,10 @@ async function media(kind, arg, fresh = false, windowOnly = false, maximum = 144
     return blob.arrayBuffer();
   }
   const { videoWidth: w, videoHeight: h } = video;
+  if (!frameMatchesDisplay(w, h, expected)) {
+    releaseDisplay();
+    throw Error("Display changed. Ask again.");
+  }
   if (kind === "zoom") return detailSample(frameCanvas, video, arg, maximum);
   if (kind !== "crop")
     return drawScreen(frameCanvas, video, { x: 0, y: 0, width: w, height: h }, false, maximum);
@@ -912,7 +916,7 @@ sky.on("ui", async (name, data) => {
         sky.send(
           "result",
           data.id,
-          await media(data.kind, data.arg, data.fresh, data.windowOnly, data.maximum),
+          await media(data.kind, data.arg, data.fresh, data.windowOnly, data.maximum, data.expected),
         );
       } catch (e) {
         sky.send("result", data.id, null, e.message);

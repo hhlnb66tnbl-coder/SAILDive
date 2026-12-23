@@ -2,7 +2,7 @@
 
 Windows 上选择全本地 CPU 语音识别时，简体中文默认按 SenseVoice → X-ASR → Whisper 的顺序查找完整的已安装后端。其他语言默认 Whisper。
 
-在 PowerShell 中，源码运行时的模型资源位于 `vendor/whisper/win-x64/`，安装版位于应用 `resources/whisper/` 内。SenseVoice 和 X-ASR 包含独立的 Python 环回 HTTP 服务，随父进程关闭退出。模型、虚拟环境和 Python 包不包含在 Git 仓库内。
+在 PowerShell 中，源码运行时的模型资源位于 `vendor/whisper/win-x64/`，安装版位于应用 `resources/whisper/` 内。SenseVoice 和 X-ASR 包含独立的 Python 环回 HTTP 服务，随父进程关闭退出。模型、虚拟环境和 Python 包不包含在 Git 仓库内。0.9.10 的公开 Windows x64 预览安装包包含可迁移的 X-ASR CPU 运行时；本地安装包还可包含已单独准备的 SenseVoice，优先使用各后端的 `python/python.exe`（按模型选择 CPython 3.12 或 3.14），兼容旧 `venv/Scripts/python.exe`。
 
 ## SenseVoiceSmall（CPU）
 

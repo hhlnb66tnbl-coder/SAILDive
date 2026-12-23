@@ -25,6 +25,15 @@ function detailRect(width, height, { x, y, w, h }) {
   };
 }
 
+// The capture may be proportionally downscaled by Chromium. A stretched or
+// wrong-orientation frame cannot safely be mapped to the physical display.
+function frameMatchesDisplay(width, height, expected) {
+  if (!expected) return true;
+  const { width: w, height: h } = expected;
+  if (![width, height, w, h].every(value => Number.isFinite(value) && value > 0)) return false;
+  return Math.abs(width * h - height * w) <= Math.max(w, h) * 2;
+}
+
 function drawScreen(canvas, source, rect, detail = false, maximum = 1440) {
   const { x, y, width, height } = rect;
   const scale = Math.min(1, maximum / Math.max(width, height));
@@ -53,4 +62,4 @@ function detailSample(canvas, video, box, maximum = 1440) {
   }
 }
 if (typeof module !== "undefined")
-  module.exports = { detailRect, drawScreen, detailSample };
+  module.exports = { detailRect, drawScreen, detailSample, frameMatchesDisplay };

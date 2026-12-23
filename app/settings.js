@@ -562,12 +562,14 @@ const pages = {
       prefs.screens?.length > 0 &&
         choices(
           tr("Screen to share until you quit"),
-          prefs.screens.map(({ id, main, label, width, height }, i) => ({
+          prefs.screens.map(({ id, main, label, width, height, automatic }, i) => ({
             value: id,
-            title: main
+            title: automatic
+              ? tr("Automatic screen")
+              : main
               ? tr("Main screen")
               : tr("Screen {number}", { number: i + 1 }),
-            detail: [label, width + " × " + height].filter(Boolean).join(" · "),
+            detail: automatic ? tr("Follow the foreground window") : [label, width + " × " + height].filter(Boolean).join(" · "),
           })),
           prefs.screens.find((s) => s.selected)?.id,
           attempt((id) => set("workScreen", id)),
