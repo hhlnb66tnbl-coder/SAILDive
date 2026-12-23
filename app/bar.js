@@ -36,7 +36,7 @@ video.muted = true;
 // The window is transparent, so it must never be larger than what is drawn.
 // Grow it before the bar grows and shrink it after, or the edges are cut off.
 let size = { width: 240, height: 42 },
-  shrink;
+  shrink, settingsMorph;
 const measure = document.createElement("canvas").getContext("2d");
 function wantedWidth() {
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
@@ -67,7 +67,31 @@ function fit() {
   if (!height) return;
   resize(Math.max(width, size.width), Math.max(height, size.height));
   clearTimeout(shrink);
-  shrink = setTimeout(() => resize(width, panel.offsetHeight || height), 320);
+  if (!settingsMorph)
+    shrink = setTimeout(() => resize(width, panel.offsetHeight || height), 480);
+}
+// Animate the drawn surface while holding the native window large enough to
+// contain both endpoints. Avoid sending a native resize for every frame.
+function animateSettingsSize(from) {
+  settingsMorph?.cancel();
+  settingsMorph = null;
+  const target = panel.offsetHeight;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || Math.abs(target - from) < 2) {
+    fit();
+    return;
+  }
+  resize(Math.max(wantedWidth(), size.width), Math.max(from, target, size.height));
+  clearTimeout(shrink);
+  const animation = panel.animate(
+    [{ height: `${from}px` }, { height: `${target}px` }],
+    { duration: 460, easing: "cubic-bezier(.22,.72,.19,1)" },
+  );
+  settingsMorph = animation;
+  animation.finished.then(() => {
+    if (settingsMorph !== animation) return;
+    settingsMorph = null;
+    fit();
+  }, () => {});
 }
 new ResizeObserver(fit).observe(panel);
 // Moving to a shorter display can leave the panel itself unchanged. Fit

@@ -1,5 +1,5 @@
 // The view in setup. One number, the height, decides everything: at 0 it is
-// night at the foot of the mountains, at 1 it is daylight above the clouds.
+// a pale morning sky at the foot of the mountains, at 1 clear daylight.
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const css = (c, a = 1) => `rgba(${c.map(Math.round)},${a})`;
@@ -9,9 +9,9 @@ const smooth = (from, to, x) => {
 };
 // Sky at the top, middle and horizon, and the color of the nearest peaks.
 const light = [
-  ["#050a1c", "#0e2554", "#3a72b4", "#040819"],
-  ["#08205a", "#1d5dc0", "#8fcbf6", "#051233"],
-  ["#0f5bd6", "#49a5f8", "#d9f2ff", "#123c86"],
+  ["#e5f7ff", "#b9e6ff", "#e6f6ff", "#8ec7e6"],
+  ["#d2efff", "#a8ddfa", "#eaf7ff", "#92c7eb"],
+  ["#c7eaff", "#a8e0ff", "#f1fbff", "#9acdec"],
 ].map((row) => row.map(hex));
 const rows = [
   [292, 150, 0.011, 3],
@@ -104,7 +104,7 @@ class Sky {
     g.addColorStop(1, css(horizon));
     c.fillStyle = g;
     c.fillRect(0, 0, 720, 600);
-    const stars = 1 - smooth(0.1, 0.5, up);
+    const stars = 0.20 * (1 - smooth(0.1, 0.5, up));
     if (stars > 0)
       for (let i = 0; i < 120; i++) {
         const y = hash(i + 9) * 340;

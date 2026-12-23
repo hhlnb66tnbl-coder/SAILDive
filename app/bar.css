@@ -216,3 +216,9 @@
 
 #settings { overflow-x: hidden; }
 .settings-page { display: flow-root; }
+
+/* Smoothly morph the floating surface, clipping the page as it unfolds. */
+#bar { position: relative; transition: width 460ms cubic-bezier(.22,.72,.19,1), border-radius 460ms cubic-bezier(.22,.72,.19,1), box-shadow var(--motion-quick); }
+#settings { width: 352px; max-width: none; }
+.settings-page { transform-origin: center top; }
+.settings-exit { position: absolute; box-sizing: border-box; left: 0; width: 352px; padding: 4px 16px 8px; pointer-events: none; overflow: hidden; }

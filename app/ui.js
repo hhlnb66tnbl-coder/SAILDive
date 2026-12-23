@@ -89,7 +89,7 @@ function toggles(title, detail, on, change, props) {
   );
   node.onclick = async () => {
     const next = node.getAttribute("aria-checked") !== "true";
-    node.dataset.motionUntil = String(Date.now() + 280);
+    node.dataset.motionUntil = String(Date.now() + 390);
     node.setAttribute("aria-checked", String(next));
     node.disabled = true;
     try {
@@ -107,7 +107,7 @@ function toggles(title, detail, on, change, props) {
 function choose(group, options, current, change) {
   const pick = async (node, value) => {
     const before = options.find((o) => o.node.ariaChecked === "true");
-    group.dataset.motionUntil = String(Date.now() + 280);
+    group.dataset.motionUntil = String(Date.now() + 390);
     mark(value);
     node.focus();
     try {

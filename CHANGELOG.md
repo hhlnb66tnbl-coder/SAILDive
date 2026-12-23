@@ -1,5 +1,11 @@
 # Changelog
 
+## UI refinement after the source preview
+
+- Morph the floating settings surface over 460ms with continuous height and width transitions; fade the outgoing panel as it folds.
+- Extend the selected-segment and page animation with a gentler ease-out and preserve reduced-motion support.
+- Render a pale sky-blue mountain and cloud scene throughout AI configuration and make service cards lighter and more responsive.
+
 ## SAILDive 0.9.9 source preview
 
 Base: [OpenSky v0.9.9](https://github.com/saadkamal/opensky/tree/v0.9.9), commit `5002669de200dae9b1a6c90ec9d8ddf08aa465a3`.

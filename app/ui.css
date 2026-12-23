@@ -629,11 +629,11 @@ button.ln, .md, .seg button {
   box-shadow: 0 1px 3px #20628e32, inset 0 1px 0 #fff;
   transform: translateX(calc(var(--seg-index, 0) * 100%));
   opacity: var(--seg-visible, 0);
-  transition: transform 260ms cubic-bezier(.2,.75,.2,1), opacity 160ms ease-out;
+  transition: transform 370ms cubic-bezier(.22,.72,.19,1), opacity 230ms ease-out;
   pointer-events: none;
 }
 .seg button { position: relative; z-index: 1; }
 .seg button[aria-checked="true"] { background: transparent; box-shadow: none; }
-.md > i { transition: box-shadow 240ms var(--ease-out), background 240ms var(--ease-out); }
+.md > i { transition: box-shadow 340ms var(--ease-out), background 340ms var(--ease-out); }
 .md[aria-checked="true"] > i { background: #e5f7ff; box-shadow: inset 0 0 0 6px var(--color-ice); }
 button.ln:active:not(:disabled), .md:active:not(:disabled) { background: var(--color-fill-hover); }

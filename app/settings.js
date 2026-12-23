@@ -826,7 +826,7 @@ function draw1(title, back, ...nodes) {
               { role: "heading", "aria-level": "1", tabindex: "-1" },
               tr(title),
             ),
-            round("", tr("Close"), "close", closeSettings),
+            round("", tr("Close"), "close", () => closeSettings(true)),
           ),
         ]),
     ...nodes.flat().filter(Boolean),
@@ -837,15 +837,16 @@ function draw1(title, back, ...nodes) {
 let settingsRefreshTimer;
 function animateSettingsPage(content, direction) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const offset = direction === 0 ? "translateY(9px)" : `translateX(${direction * 24}px)`;
-  content.dataset.motionUntil = String(Date.now() + 270);
+  const offset = direction === 0 ? "translateY(-10px) scale(.975)" : `translateX(${direction * 28}px) scale(.985)`;
+  content.dataset.motionUntil = String(Date.now() + 480);
   content.animate(
-    [{ opacity: 0.15, transform: offset }, { opacity: 1, transform: "translate(0, 0)" }],
-    { duration: 260, easing: "cubic-bezier(.2,.75,.2,1)" },
+    [{ opacity: 0, transform: offset }, { opacity: 1, transform: "translate(0, 0) scale(1)" }],
+    { duration: 460, easing: "cubic-bezier(.22,.72,.19,1)", fill: "backwards" },
   );
 }
 const positions = new Map();
-function go(next) {
+function go(next, previousHeight = panel.offsetHeight) {
+  panel.querySelector(".settings-exit")?.remove();
   clearTimeout(settingsRefreshTimer);
   navigation++;
   checkError = false;
@@ -859,6 +860,7 @@ function go(next) {
   const direction = !from ? 0 : titles[from]?.[1] === next ? -1 : 1;
   // Fit the page with or without the command bar before scrollTop is clamped.
   refresh();
+  animateSettingsSize(previousHeight);
   const opener = settings.querySelector(`[data-page="${from}"]`);
   if (opener) {
     opener.focus({ preventScroll: true });
@@ -881,13 +883,27 @@ function go(next) {
 }
 function openSettings(next = "main") {
   if (prefs?.wayland) return;
+  const previousHeight = panel.offsetHeight;
   closeSheet();
   positions.clear();
   page = "";
   $("settings").hidden = false;
-  go(Object.hasOwn(pages, next) ? next : "main");
+  go(Object.hasOwn(pages, next) ? next : "main", previousHeight);
 }
-function closeSettings() {
+function closeSettings(animate = false) {
+  const settings = $("settings");
+  const previousHeight = panel.offsetHeight;
+  panel.querySelector(".settings-exit")?.remove();
+  if (animate && !settings.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const exit = h(".settings-exit", { "aria-hidden": "true", inert: true });
+    exit.style.top = panel.classList.contains("paged") ? "0px" : "42px";
+    // Move the old page out of Settings so it can fade as the surface folds.
+    exit.append(...settings.childNodes);
+    panel.append(exit);
+    exit.animate([{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(-8px)" }],
+      { duration: 210, easing: "ease-in", fill: "forwards" });
+    setTimeout(() => exit.remove(), 230);
+  }
   clearTimeout(settingsRefreshTimer);
   navigation++;
   checkResults = [];
@@ -897,12 +913,14 @@ function closeSettings() {
   panel.classList.remove("paged");
   page = "";
   refresh();
+  if (animate) animateSettingsSize(previousHeight);
+  else { settingsMorph?.cancel(); settingsMorph = null; fit(); }
   input.focus();
 }
 function settingsBack() {
   const back = titles[page]?.[1];
   if (back) go(back);
-  else closeSettings();
+  else closeSettings(true);
 }
 // Draw the open page again when something changed, but keep the place, what
 // is being typed and the focused control.
@@ -936,7 +954,7 @@ function applyPrefs(next) {
 }
 
 $("gear").onclick = () =>
-  $("settings").hidden ? openSettings() : closeSettings();
+  $("settings").hidden ? openSettings() : closeSettings(true);
 // Clicking anywhere else closes Settings, in the bar or in another app. Not
 // while that would lose something: text that isn't saved, keys being recorded
 // or a permission people are turning on in the system's own settings.
