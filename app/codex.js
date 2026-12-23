@@ -19,6 +19,7 @@ const {
   UnsupportedCommand,
   usesReference,
 } = require("./commands");
+const { MAX_TASK_ROUNDS, TASK_ROUND_LIMIT_MESSAGE } = require("./task-log");
 const { View, desktopTool } = require("./zoom");
 const { complete } = require("./complete");
 const { ready, transcribe } = require("./local-services");
@@ -414,8 +415,8 @@ class Subscription {
       if (active.pending || id == null || active.seen?.has(id))
         throw Error("Paused · Duplicate or overlapping tool request.");
       (active.seen ??= new Set()).add(id);
-      if (p.tool !== "desktop" || ++active.rounds > 20)
-        throw Error("Paused. Ask to continue.");
+      if (p.tool !== "desktop" || ++active.rounds > MAX_TASK_ROUNDS)
+        throw Error(TASK_ROUND_LIMIT_MESSAGE);
       const steps = p.arguments?.steps;
       // Keep the turn blocked if validation fails. Another event can
       // arrive before the transport handles the rejected promise.

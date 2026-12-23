@@ -27,6 +27,18 @@ const keys = {
   end: [119, 35],
   pageup: [116, 33],
   pagedown: [121, 34],
+  f1: [122, 112],
+  f2: [120, 113],
+  f3: [99, 114],
+  f4: [118, 115],
+  f5: [96, 116],
+  f6: [97, 117],
+  f7: [98, 118],
+  f8: [100, 119],
+  f9: [101, 120],
+  f10: [109, 121],
+  f11: [103, 122],
+  f12: [111, 123],
   primary: [55, 17],
   ctrl: [59, 17],
   shift: [56, 16],
@@ -167,8 +179,10 @@ function windows() {
     const data = Buffer.alloc(40);
     data.writeUInt32LE(data.length);
     if (!handle || !info(handle, data)) return null;
-    const x = data.readInt32LE(4), y = data.readInt32LE(8);
-    const width = data.readInt32LE(12) - x, height = data.readInt32LE(16) - y;
+    const x = data.readInt32LE(4),
+      y = data.readInt32LE(8);
+    const width = data.readInt32LE(12) - x,
+      height = data.readInt32LE(16) - y;
     return width > 0 && height > 0 ? { x, y, width, height } : null;
   }
   return {
@@ -196,10 +210,14 @@ function windows() {
     },
     monitorAt({ x, y }) {
       const rect = Buffer.alloc(16);
-      [x, y, x + 1, y + 1].forEach((value, i) => rect.writeInt32LE(value, i * 4));
+      [x, y, x + 1, y + 1].forEach((value, i) =>
+        rect.writeInt32LE(value, i * 4),
+      );
       return monitorBounds(monitor(rect, 0));
     },
-    foregroundMonitor(window) { return window ? monitorBounds(windowMonitor(window, 0)) : null; },
+    foregroundMonitor(window) {
+      return window ? monitorBounds(windowMonitor(window, 0)) : null;
+    },
     // Electron rounds the size to whole DIPs. Use that estimate only to
     // identify the monitor, never to calculate an input coordinate.
     monitorPixels(estimate, scale = 1) {
@@ -235,7 +253,9 @@ function windows() {
     // index. Match the actual native monitor device name, never source order.
     screenNumber({ x, y }) {
       const rect = Buffer.alloc(16);
-      [x, y, x + 1, y + 1].forEach((value, i) => rect.writeInt32LE(value, i * 4));
+      [x, y, x + 1, y + 1].forEach((value, i) =>
+        rect.writeInt32LE(value, i * 4),
+      );
       const handle = monitor(rect, 0);
       const data = Buffer.alloc(104); // MONITORINFOEXW
       data.writeUInt32LE(data.length);
@@ -247,7 +267,12 @@ function windows() {
         const record = Buffer.alloc(840);
         record.writeUInt32LE(record.length);
         if (!device(null, i, record, 0)) break;
-        if ((record.readUInt32LE(324) & 1) && record.toString("utf16le", 4, 68).split("\0")[0].toLowerCase() === name) matches.push(i);
+        if (
+          record.readUInt32LE(324) & 1 &&
+          record.toString("utf16le", 4, 68).split("\0")[0].toLowerCase() ===
+            name
+        )
+          matches.push(i);
       }
       return matches.length === 1 ? matches[0] : null;
     },
@@ -281,7 +306,8 @@ function windows() {
     pin({ x, y }) {
       const area = Buffer.alloc(16);
       [x, y, x + 1, y + 1].forEach((v, i) => area.writeInt32LE(v, i * 4));
-      if (!clip(area)) throw Error("Windows could not hold the pointer at the target.");
+      if (!clip(area))
+        throw Error("Windows could not hold the pointer at the target.");
     },
     unpin: () => clip(null),
     // The click also carries its own position.

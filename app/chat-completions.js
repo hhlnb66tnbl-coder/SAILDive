@@ -3,11 +3,18 @@ const { Speech, noTranscript } = require("./speech");
 const { readMessage, IncompleteResponseError } = require("./chat-stream");
 const { instructions } = require("./realtime");
 const {
+  redactText,
+  summarizeSteps,
+  RECOVERY_LIMIT,
+  MAX_TASK_ROUNDS,
+  TASK_ROUND_LIMIT_MESSAGE,
+} = require("./task-log");
+const { recoverableFailure } = require("./task-recovery");
+const {
   tool,
   validate,
   maxSteps,
   InvalidStepCount,
-  UnsupportedCommand,
   LocalCommands,
 } = require("./commands");
 const { View, desktopTool } = require("./zoom");
@@ -144,27 +151,137 @@ class ChatCompletions {
       const seen = new Set();
       const view = new View(this);
       let box, correctionRound;
-      for (let i = 0; i < 20; i++) {
+      let verificationPrompt,
+        verificationRounds = 0,
+        tookAction = false;
+      let recoveries = 0,
+        repairs = 0;
+      // A rejected plan ran no input. Ask for a corrected call on the same
+      // screenshot, using the bounded recovery budget rather than dropping
+      // the whole task after one malformed model response.
+      const retryValidation = (round, reason, message, steps) => {
+        this.taskEvent?.("validation_error", {
+          round,
+          message: redactText(message, 200),
+          ...summarizeSteps(steps),
+        });
+        if (repairs >= RECOVERY_LIMIT) {
+          this.taskEvent?.("limit", {
+            kind: "repairs",
+            round,
+            limit: RECOVERY_LIMIT,
+          });
+          return false;
+        }
+        repairs++;
+        correctionRound = round;
+        this.taskState?.("RECOVERING", {
+          round,
+          reason,
+          attempt: repairs,
+        });
+        this.taskEvent?.("recovery", {
+          round,
+          reason,
+          attempt: repairs,
+          limit: RECOVERY_LIMIT,
+        });
+        this.taskEvent?.("replan", { round, reason });
+        this.taskEvent?.("next_round", {
+          round: round + 1,
+          reason: "correction",
+          scheduled: round < MAX_TASK_ROUNDS,
+        });
+        return true;
+      };
+      for (let i = 0; i < MAX_TASK_ROUNDS; i++) {
+        this.taskEvent?.("model_round", {
+          round: i + 1,
+          reason: verificationPrompt
+            ? "verification"
+            : correctionRound === i
+              ? "correction"
+              : i > 0
+                ? "continue"
+                : "initial",
+        });
+        this.taskState?.("RUNNING", { round: i + 1 });
         // A correction keeps the original screen binding and input baseline.
         if (i !== correctionRound) this.arm();
         if (!dialogue && i !== correctionRound) {
           this.status("Looking…");
-          const shot = await view.read(() => !turn.signal.aborted, box);
+          let shot;
+          try {
+            shot = await view.read(() => !turn.signal.aborted, box);
+          } catch (error) {
+            if (turn.signal.aborted) return;
+            const failure = recoverableFailure(error);
+            this.taskEvent?.("observation_error", {
+              round: i + 1,
+              recoverable: Boolean(failure),
+              reason: failure?.code || redactText(error?.message, 300),
+            });
+            if (!failure || recoveries >= RECOVERY_LIMIT) {
+              this.taskEvent?.("limit", {
+                kind: failure ? "recoveries" : "observation_error",
+                round: i + 1,
+                limit: failure ? RECOVERY_LIMIT : undefined,
+              });
+              throw error;
+            }
+            recoveries++;
+            if (box) view.retryZoom?.();
+            this.taskState?.("RECOVERING", {
+              round: i + 1,
+              reason: failure.code,
+              attempt: recoveries,
+            });
+            this.taskEvent?.("recovery", {
+              round: i + 1,
+              reason: failure.code,
+              attempt: recoveries,
+              limit: RECOVERY_LIMIT,
+            });
+            this.taskEvent?.("replan", {
+              round: i + 1,
+              reason: failure.code,
+            });
+            this.taskEvent?.("next_round", {
+              round: i + 2,
+              reason: "recovery",
+              scheduled: i + 1 < MAX_TASK_ROUNDS,
+            });
+            box = undefined;
+            continue;
+          }
           if (turn.signal.aborted) return;
           const { image: url, hint, prompt: mode } = shot;
+          this.taskEvent?.("observation", {
+            round: i + 1,
+            kind: box ? "detail" : "full",
+          });
           const content = [
             i
               ? {
                   type: "text",
-                  text: mode || "Updated screen after your actions.",
+                  text:
+                    verificationPrompt ||
+                    mode ||
+                    "Updated screen after your actions.",
                 }
               : prompt,
             ...(hint ? [{ type: "text", text: hint }] : []),
             { type: "image_url", image_url: { url } },
           ];
           messages.push({ role: "user", content });
+          verificationPrompt = undefined;
         }
         this.status("Thinking…");
+        this.taskEvent?.("model_request", {
+          round: i + 1,
+          kind: dialogue ? "text" : "vision",
+          messages: messages.length,
+        });
         const requestSignal = AbortSignal.any([
           turn.signal,
           AbortSignal.timeout(90000),
@@ -201,9 +318,37 @@ class ChatCompletions {
         );
         if (turn.signal.aborted) return;
         if (!message) throw Error("No response from " + label + ".");
+        this.taskEvent?.("model_response", {
+          round: i + 1,
+          kind: message.tool_calls?.length ? "tool_call" : "text",
+          toolCalls: message.tool_calls?.length ?? 0,
+        });
         if (!message.tool_calls?.length) {
           if (typeof message.content !== "string" || !message.content.trim())
             throw Error("No answer from this model.");
+          const pending =
+            !dialogue && tookAction ? this.needsVerification?.() : "";
+          if (pending && verificationRounds < 2) {
+            verificationRounds++;
+            this.taskEvent?.("replan", {
+              round: i + 1,
+              reason: "verification_pending",
+              attempt: verificationRounds,
+            });
+            this.status("Checking…");
+            messages.push({ role: "assistant", content: message.content });
+            verificationPrompt =
+              "Verification check before ending. " +
+              pending +
+              " Look at the new screenshot. If the original request is not fully done, use the desktop tool to continue. Do not repeat an action that was already sent. If you cannot verify it, say what remains uncertain; do not claim success.";
+            box = undefined;
+            this.taskEvent?.("next_round", {
+              round: i + 2,
+              reason: "verification",
+              scheduled: i + 1 < MAX_TASK_ROUNDS,
+            });
+            continue;
+          }
           this.history = [
             ...this.history,
             { role: "user", content: text || "Previous spoken request" },
@@ -215,8 +360,64 @@ class ChatCompletions {
               "These steps came back as text and didn’t run. Choose a model that supports native tool calls.";
             answer += "\n\n" + (this.tr?.(hint) ?? hint);
           }
+          this.taskEvent?.("final_answer", {
+            round: i + 1,
+            verificationPending: Boolean(pending),
+          });
           this.done(answer);
           return;
+        }
+        if (
+          !dialogue &&
+          message.tool_calls.length > 1 &&
+          message.tool_calls.every(
+            (part) =>
+              typeof part.id === "string" &&
+              part.id &&
+              !seen.has(part.id) &&
+              part.function?.name === tool.name,
+          )
+        ) {
+          // Parallel calls cannot share one screenshot. Run none of them, tell
+          // the model why for each call, then look again for one fresh plan.
+          if (recoveries < RECOVERY_LIMIT) {
+            recoveries++;
+            this.taskState?.("RECOVERING", {
+              round: i + 1,
+              reason: "multiple_tool_calls",
+              attempt: recoveries,
+            });
+            this.taskEvent?.("recovery", {
+              round: i + 1,
+              reason: "multiple_tool_calls",
+              attempt: recoveries,
+              limit: RECOVERY_LIMIT,
+            });
+            this.taskEvent?.("replan", {
+              round: i + 1,
+              reason: "multiple_tool_calls",
+            });
+            for (const part of message.tool_calls) seen.add(part.id);
+            messages.push(message);
+            for (const part of message.tool_calls)
+              messages.push({
+                role: "tool",
+                tool_call_id: part.id,
+                content:
+                  "No action was run. Only one desktop call can use a screenshot. Look at the fresh screenshot and make one new desktop call with the next safe step.",
+              });
+            this.taskEvent?.("next_round", {
+              round: i + 2,
+              reason: "recovery",
+              scheduled: i + 1 < MAX_TASK_ROUNDS,
+            });
+            continue;
+          }
+          this.taskEvent?.("limit", {
+            kind: "recoveries",
+            round: i + 1,
+            limit: RECOVERY_LIMIT,
+          });
         }
         if (
           dialogue ||
@@ -235,10 +436,20 @@ class ChatCompletions {
         } catch {
           throw Error("Invalid tool arguments from " + label + ".");
         }
-        if (this.constructor.correctMissingEffect && Array.isArray(parsed?.steps) &&
-            parsed.steps.some(step => step && step.effect == null) &&
-            correctionRound === undefined) {
-          correctionRound = i + 1;
+        if (
+          this.constructor.correctMissingEffect &&
+          Array.isArray(parsed?.steps) &&
+          parsed.steps.some((step) => step && step.effect == null)
+        ) {
+          if (
+            !retryValidation(
+              i + 1,
+              "missing_effect",
+              "Each step must declare its effect using the tool schema.",
+              parsed?.steps,
+            )
+          )
+            throw Error("The model sent an invalid response.");
           messages.at(-1).content.push({
             type: "text",
             text: "Nothing ran in your last call. Each step must declare its effect using the tool schema. Include the correct effect in a fresh desktop call or answer in text.",
@@ -249,37 +460,126 @@ class ChatCompletions {
         try {
           next = view.resolve(parsed?.steps);
         } catch (error) {
-          const batchSize = this.constructor.correctBatchSize && error instanceof InvalidStepCount;
-          const unsupported = this.constructor.correctUnsupportedCommand && error instanceof UnsupportedCommand && error.message === "Unsupported app";
-          if (correctionRound !== undefined || (!batchSize && !unsupported)) throw error;
-          // Nothing in the rejected batch went to the desktop. Allow one
-          // corrected tool call on the same bound observation.
-          correctionRound = i + 1;
+          if (
+            !retryValidation(
+              i + 1,
+              "validation_error",
+              error.message,
+              parsed?.steps,
+            )
+          )
+            throw error;
           const size = box ? "one step" : `1 to ${maxSteps} steps`;
-          const guidance = unsupported ? error.hint :
-            `Send a steps array with ${size} in the next desktop call.`;
+          const guidance =
+            error instanceof InvalidStepCount
+              ? `Send a steps array with ${size} in the next desktop call.`
+              : error?.hint || error.message;
           messages.at(-1).content.push({
             type: "text",
-            text: "Nothing ran in your last call. Do not repeat earlier actions. " +
-              guidance + " Answer in text if no safe action is possible.",
+            text:
+              "Nothing ran in your last call. Do not repeat earlier actions. " +
+              guidance +
+              " Answer in text if no safe action is possible.",
           });
           continue;
         }
         box = next.box;
-        const result = box
-          ? "Read only. No input sent."
-          : await view.act(next.steps);
+        this.taskEvent?.("tool_call", {
+          round: i + 1,
+          ...summarizeSteps(parsed?.steps),
+          readOnly: Boolean(box),
+        });
+        let result;
+        if (box) {
+          result = "Read only. No input sent.";
+        } else {
+          tookAction = true;
+          try {
+            result = await view.act(next.steps);
+          } catch (error) {
+            if (turn.signal.aborted) return;
+            const failure = recoverableFailure(error);
+            this.taskEvent?.("tool_result", {
+              round: i + 1,
+              ok: false,
+              recoverable: Boolean(failure),
+              reason: failure?.code || redactText(error?.message, 300),
+            });
+            if (!failure || recoveries >= RECOVERY_LIMIT) {
+              this.taskEvent?.("limit", {
+                kind: failure ? "recoveries" : "tool_error",
+                round: i + 1,
+                limit: failure ? RECOVERY_LIMIT : undefined,
+              });
+              throw error;
+            }
+            recoveries++;
+            this.taskState?.("RECOVERING", {
+              round: i + 1,
+              reason: failure.code,
+              attempt: recoveries,
+            });
+            this.taskEvent?.("recovery", {
+              round: i + 1,
+              reason: failure.code,
+              attempt: recoveries,
+              limit: RECOVERY_LIMIT,
+            });
+            this.taskEvent?.("replan", {
+              round: i + 1,
+              reason: failure.code,
+            });
+            // The call was stopped by Guard before the failed step. Earlier
+            // steps in the same batch may already have run: never replay them.
+            messages.at(-1).content.splice(1);
+            messages.push(message, {
+              role: "tool",
+              tool_call_id: call.id,
+              content:
+                failure.feedback +
+                " The previous tool call was stopped safely and will not be replayed.",
+            });
+            this.taskEvent?.("next_round", {
+              round: i + 2,
+              reason: "recovery",
+              scheduled: i + 1 < MAX_TASK_ROUNDS,
+            });
+            continue;
+          }
+        }
         if (turn.signal.aborted) return;
+        const pending = this.needsVerification?.();
+        if (!box) {
+          this.taskEvent?.("tool_result", { round: i + 1, ok: true });
+          this.taskEvent?.("guard_verification", {
+            round: i + 1,
+            ok: !pending,
+            reason: pending || null,
+          });
+          if (pending) this.taskState?.("VERIFYING", { round: i + 1 });
+        }
         messages.at(-1).content.splice(1);
         messages.push(message, {
           role: "tool",
           tool_call_id: call.id,
           content: result || "Executed",
         });
+        this.taskEvent?.("next_round", {
+          round: i + 2,
+          reason: "continue",
+          scheduled: i + 1 < MAX_TASK_ROUNDS,
+        });
       }
-      throw Error("Paused after 20 steps.");
+      this.taskEvent?.("limit", {
+        kind: "rounds",
+        rounds: MAX_TASK_ROUNDS,
+      });
+      throw Error(TASK_ROUND_LIMIT_MESSAGE);
     } catch (e) {
       if (turn.signal.aborted) return;
+      this.taskEvent?.("task_error", {
+        message: redactText(e?.message || String(e), 500),
+      });
       try {
         require("node:fs").appendFileSync(
           require("node:path").join(

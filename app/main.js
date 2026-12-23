@@ -94,6 +94,15 @@ const {
   unsupported,
 } = require("./window-only");
 const { computerCheck, desktopCommand } = require("./diagnostics");
+const {
+  TaskLog,
+  TASK_TIMEOUT_MS,
+  redactText,
+  AUTO_RETRY_LIMIT,
+} = require("./task-log");
+const { classifyStopMessage, autoRetryAllowed } = require("./task-recovery");
+
+const AUTO_RETRY_DELAY = 600;
 const { setOption } = require("./options");
 const { checkKey, inspectServer, localServer } = require("./connections");
 const { trouble, unanswered, unsure } = require("./trouble");
@@ -148,7 +157,13 @@ const {
 } = require("./controls/review");
 const { paste } = require("./paste");
 const { portalDisplay, portalSource, relaunchX11 } = require("./gnome");
-const { createShare, WorkScreen, physicalDisplay, automaticDisplay, sameRect } = require("./share");
+const {
+  createShare,
+  WorkScreen,
+  physicalDisplay,
+  automaticDisplay,
+  sameRect,
+} = require("./share");
 const { Login, LOGIN_FLAG } = require("./login");
 const {
   pointerMode,
@@ -336,6 +351,66 @@ const trace = (text, values) => {
 // a retry must never turn it into a plain click or a request to the AI.
 let request,
   acted = false;
+// One local JSONL record per model task. It holds state and step shapes, never
+// screenshots, typed values, model prose or credentials.
+let taskJournal, taskJournalTimer, autoRetryTimer;
+function clearAutoRetry() {
+  clearTimeout(autoRetryTimer);
+  autoRetryTimer = null;
+}
+function startTask(instruction, input = "typed") {
+  if (taskJournal) endTask("user_cancelled", "superseded");
+  let journal = null;
+  try {
+    const mode = provider();
+    journal = new TaskLog({
+      instruction,
+      input,
+      provider: mode,
+      model: modelSettings(config, providerEnv)[mode] || "",
+      directory: path.join(app.getPath("logs"), "tasks"),
+      timeoutMs: TASK_TIMEOUT_MS,
+    });
+  } catch {
+    journal = null;
+  }
+  taskJournal = journal;
+  if (journal) {
+    taskJournalTimer = setTimeout(() => {
+      if (taskJournal !== journal) return;
+      stop(
+        "Task timed out after " +
+          Math.round(TASK_TIMEOUT_MS / 60000) +
+          " minutes.",
+      );
+    }, TASK_TIMEOUT_MS);
+    taskJournalTimer.unref?.();
+  }
+  return journal;
+}
+function endTask(outcome, reason = "", detail = {}) {
+  const journal = taskJournal;
+  if (!journal) return;
+  taskJournal = null;
+  clearTimeout(taskJournalTimer);
+  taskJournalTimer = null;
+  journal.end(outcome, { reason, ...detail });
+  return journal.id;
+}
+function taskEvent(event, data) {
+  // Recovery events are counted by the client loops. Keep the final summary
+  // honest even though they use the event hook rather than TaskLog.recovery.
+  if (event === "recovery" && taskJournal) taskJournal.recoveries++;
+  return taskJournal?.record(event, data);
+}
+function needsVerification() {
+  if (guard.lost)
+    return "The previous action was not confirmed because the window or focus changed.";
+  if (guard.unverified || guard.unverifiedClick)
+    return "The last action could not be confirmed from the screen.";
+  if (guard.unverifiedLaunch) return "The app launch could not be confirmed.";
+  return "";
+}
 function rememberRequest(text) {
   request = {
     text,
@@ -469,9 +544,17 @@ const monitorPixels = (display) => {
 // When the next request starts on another monitor, invalidate the old video
 // stream before any new frame can be used with the new coordinate origin.
 function selectWorkScreen() {
-  if (!windows || windowOnly.active || workScreen.id != null || numbers.active) return;
-  const foreground = driver.foregroundMonitor(bar?.isFocused() ? previous : driver.active());
-  const selected = automaticDisplay(screen, workScreen.all(), foreground, monitorPixels);
+  if (!windows || windowOnly.active || workScreen.id != null || numbers.active)
+    return;
+  const foreground = driver.foregroundMonitor(
+    bar?.isFocused() ? previous : driver.active(),
+  );
+  const selected = automaticDisplay(
+    screen,
+    workScreen.all(),
+    foreground,
+    monitorPixels,
+  );
   if (workScreen.follow(selected.id)) {
     sharing.end();
     ui("release");
@@ -500,6 +583,9 @@ const guard = new Guard({
   read: () => media("frame"),
   front: frontApp,
   approve: async (proposal) => {
+    taskJournal?.setState("WAITING_APPROVAL", {
+      kind: proposal.kind || "action",
+    });
     let keyboard = false,
       clicked = false,
       touched = false;
@@ -550,6 +636,9 @@ const guard = new Guard({
     // The click on Allow belongs to the review. Subsequent input still pauses.
     if (allowed && driver.gnome && !proposal.signal.aborted)
       await driver.reviewed();
+    taskJournal?.setState("RUNNING", {
+      reason: allowed ? "approval_resolved" : "approval_declined",
+    });
     return allowed && (clicked ? "click" : keyboard ? "keys" : true);
   },
   clicks: () => driver.clicks?.(),
@@ -1492,15 +1581,29 @@ const sharing = createShare(async () => {
     types: ["screen"],
     thumbnailSize: { width: 0, height: 0 },
   });
-  if (!driver.gnome) return workScreen.source(sources, driver.primaryScreen, windows ? () => {
-    const { x, y, width, height } = monitorPixels(shared());
-    return driver.screenNumber({ x: x + Math.floor(width / 2), y: y + Math.floor(height / 2) });
-  } : undefined);
+  if (!driver.gnome)
+    return workScreen.source(
+      sources,
+      driver.primaryScreen,
+      windows
+        ? () => {
+            const { x, y, width, height } = monitorPixels(shared());
+            return driver.screenNumber({
+              x: x + Math.floor(width / 2),
+              y: y + Math.floor(height / 2),
+            });
+          }
+        : undefined,
+    );
   return selected === driver.portal.bounds
     ? portalSource(sources, screen.getAllDisplays(), selected)
     : null;
 });
 function cancel({ keepWarm = true } = {}) {
+  clearAutoRetry();
+  // A new spoken or typed request, Stop, or another user action supersedes
+  // the running task. Its journal records that before the epoch changes.
+  if (taskJournal) endTask("user_cancelled", "interrupted");
   browser.cancel();
   // Whisper interrupts at speech onset, before we know the next command.
   guard.reset(numbers.active, { keepWarm });
@@ -1514,13 +1617,22 @@ function cancel({ keepWarm = true } = {}) {
 // session. Never replay the command or continue dependent steps automatically.
 function skipFailedOperation(message) {
   const original = originals.get(message) || message;
-  const changedTarget = ["Paused · The target changed. Ask again.",
-    "Display changed. Ask again.", "Paused · Waiting for a new screen."].includes(original);
+  const changedTarget = [
+    "Paused · The target changed. Ask again.",
+    "Display changed. Ask again.",
+    "Paused · Waiting for a new screen.",
+  ].includes(original);
   // An explicit Stop has no message. A real microphone fault still has to
   // release the broken stream; an ordinary AI or desktop failure does not.
-  if (provider() !== "deepseek" || lesson || setup?.trial || !message ||
-      /microphone|麦克风|麥克風|미크로폰|마이크/i.test(original) ||
-      (!voice && !changedTarget)) return false;
+  if (
+    provider() !== "deepseek" ||
+    lesson ||
+    setup?.trial ||
+    !message ||
+    /microphone|麦克风|麥克風|미크로폰|마이크/i.test(original) ||
+    (!voice && !changedTarget)
+  )
+    return false;
   request = undefined;
   acted = false;
   if (!voice) {
@@ -1559,8 +1671,36 @@ function skipFailedOperation(message) {
   return true;
 }
 function stop(message = "") {
-  if (message && skipFailedOperation(message)) return;
+  const original = (message && originals.get(message)) || message || "";
+  const wasVoice = voice;
+  const retryRequest = taskJournal ? request : null;
   const blocked = message && guard.blocked && guard.reason;
+  let ending = null;
+  let retryPlanned = false;
+  if (taskJournal) {
+    ending = classifyStopMessage(original, { blocked: !!blocked });
+    if (
+      retryRequest &&
+      !wasVoice &&
+      !blocked &&
+      !retryRequest.readOnly &&
+      autoRetryAllowed(original, ending.outcome) &&
+      (retryRequest.autoRetries || 0) < AUTO_RETRY_LIMIT
+    ) {
+      retryRequest.autoRetries = (retryRequest.autoRetries || 0) + 1;
+      retryPlanned = true;
+      taskJournal.record("auto_retry", {
+        attempt: retryRequest.autoRetries,
+        limit: AUTO_RETRY_LIMIT,
+        delayMs: AUTO_RETRY_DELAY,
+        reason: ending.reason,
+      });
+    }
+    endTask(ending.outcome, ending.reason, {
+      message: redactText(original, 300),
+    });
+  }
+  if (message && !retryPlanned && skipFailedOperation(message)) return;
   windowOnly.clear();
   candidate = undefined;
   forgetLesson();
@@ -1588,6 +1728,17 @@ function stop(message = "") {
     request = null;
     end("notice", unsure(tr, blocked, false));
   } else if (message) problem(message);
+  // Retry the same request from a fresh observation. This is the same path as
+  // the manual Retry button, but only after a failure that passed every safety
+  // check; Stop and a new request cancel the timer through cancel().
+  if (retryPlanned && request === retryRequest) {
+    const retryEpoch = epoch;
+    autoRetryTimer = setTimeout(() => {
+      autoRetryTimer = null;
+      if (epoch !== retryEpoch || request !== retryRequest) return;
+      run(retryRequest.text, retryRequest.number);
+    }, AUTO_RETRY_DELAY);
+  }
 }
 function listeningTip() {
   return liveModels[provider()] || provider() === "minicpm"
@@ -1595,13 +1746,6 @@ function listeningTip() {
     : tr("Opensky · Listening");
 }
 function finish(message, kind = "done") {
-  // A result that lost its target must not leave the microphone waiting on
-  // a Carry on notice, even when earlier actions have already completed.
-  if (guard.lost && !guard.blocked &&
-      skipFailedOperation("Paused · The target changed. Ask again.")) return;
-  if (voice && (guard.unverified || guard.unverifiedClick) &&
-      skipFailedOperation("Couldn’t confirm the result.")) return;
-  if (voice && kind === "paused" && skipFailedOperation(message)) return;
   if (guard.unverified || guard.unverifiedClick) {
     kind = "notice";
     // It held the rest back, because the keys would have gone somewhere else.
@@ -1635,6 +1779,25 @@ function finish(message, kind = "done") {
       message += "\n" + tr("Draft discarded. Use up to eight supported steps.");
     } else showProgress();
   }
+  let outcome = "completed";
+  let reason = String(kind);
+  if (kind === "paused") {
+    outcome = "user_cancelled";
+    reason = "user_took_control";
+  } else if (guard.lost) {
+    outcome = "model_stopped";
+    reason = "target_lost";
+  } else if (guard.unverified || guard.unverifiedClick) {
+    outcome = "model_stopped";
+    reason = "result_unverified";
+  } else if (guard.unverifiedLaunch) {
+    outcome = "model_stopped";
+    reason = "launch_unverified";
+  } else if (kind === "missed") {
+    outcome = "model_stopped";
+    reason = "no_transcript";
+  }
+  endTask(outcome, reason, { finishKind: kind });
   guard.reset(numbers.active, { keepWarm: true });
   restPointer();
   visibility?.restore();
@@ -1802,11 +1965,18 @@ async function captureMedia(kind, arg) {
       try {
         if (display) {
           const now = shared();
-          if (now.id !== display.id || now.scaleFactor !== display.scaleFactor || now.rotation !== display.rotation || !sameRect(expected, monitorPixels(now)))
+          if (
+            now.id !== display.id ||
+            now.scaleFactor !== display.scaleFactor ||
+            now.rotation !== display.rotation ||
+            !sameRect(expected, monitorPixels(now))
+          )
             throw Error("Display changed. Ask again.");
         }
         resolve(value);
-      } catch (cause) { reject(cause); }
+      } catch (cause) {
+        reject(cause);
+      }
     });
     ui("media", {
       id,
@@ -2017,7 +2187,8 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
     return await execute(steps, localOnly, resolveStep, checkCapture);
   } finally {
     if (executing === token) executing = undefined;
-    if (windows && voice && token === epoch && !reviewing() && barExcluded()) visibility.restore(false);
+    if (windows && voice && token === epoch && !reviewing() && barExcluded())
+      visibility.restore(false);
   }
 }
 // The same without waiting, or null. Only Windows can tell at once.
@@ -2168,6 +2339,29 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
       throw Error("Paused · You took control");
     return current;
   };
+  const noteGuard = (step, index) => {
+    if (localOnly) return;
+    taskEvent("guard_result", {
+      index: index + 1,
+      total: steps.length,
+      action: step.action,
+      verified: !(
+        guard.unverified ||
+        guard.unverifiedClick ||
+        guard.lost ||
+        guard.unverifiedLaunch
+      ),
+      reason:
+        guard.reason ||
+        (guard.lost
+          ? "target_lost"
+          : guard.unverifiedLaunch
+            ? "launch_unconfirmed"
+            : null),
+      blocked: Boolean(guard.blocked),
+      lost: Boolean(guard.lost),
+    });
+  };
   for (const [index, step] of steps.entries()) {
     away = background = physical = false;
     let s = step;
@@ -2181,6 +2375,12 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
     }
     const a = s.action;
     if (token !== epoch) throw Error("Cancelled");
+    taskEvent("step_started", {
+      index: index + 1,
+      total: steps.length,
+      action: a,
+      localOnly: Boolean(localOnly),
+    });
     const pointerInput = a.includes("click") || a === "scroll";
     physical = pointerInput || ["press", "type", "move", "open"].includes(a);
     if (voice && ownPointer && driver.typing()) guard.concurrent = true;
@@ -2324,6 +2524,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
       tapPointer();
       await delay(55);
       await verify();
+      noteGuard(s, index);
       if (guard.unverified) break;
       continue;
     }
@@ -2378,6 +2579,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
       }
       await delay(220);
       await verify();
+      noteGuard(s, index);
       if (guard.unverified) break;
       continue;
     }
@@ -2547,7 +2749,9 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
     if (a === "type") guard.wrote(s.text);
     if (!localOnly) await delay(config.slow ? 250 : 55);
     await verify();
-    if (windows && voice && token === epoch && !reviewing() && barExcluded()) visibility.restore(false);
+    noteGuard(s, index);
+    if (windows && voice && token === epoch && !reviewing() && barExcluded())
+      visibility.restore(false);
     if (guard.unverified) break;
   }
   return result;
@@ -2560,7 +2764,12 @@ function configured() {
 // Windows can exclude the visible command bar from screen capture. If the OS
 // cannot confirm that exclusion, keep the existing safe hide-before-capture path.
 function barExcluded() {
-  return windows && bar && !bar.isDestroyed() && driver.leftOut(bar.getNativeWindowHandle());
+  return (
+    windows &&
+    bar &&
+    !bar.isDestroyed() &&
+    driver.leftOut(bar.getNativeWindowHandle())
+  );
 }
 function clearBarCaptureProtection() {
   if (windows && bar && !bar.isDestroyed() && bar.isContentProtected())
@@ -2651,7 +2860,10 @@ function connect() {
         stop();
         return tr("Stopped");
       }
-      if (request?.readOnly) return undefined;
+      if (request?.readOnly) {
+        startTask(text, "voice");
+        return undefined;
+      }
       if (learningCommand(text)) {
         request = null;
         return tr("Type workflow learning commands in the bar.");
@@ -2667,8 +2879,12 @@ function connect() {
       selectWorkScreen();
       rememberRequest(text);
       acted = false;
+      startTask(text, "voice");
       return isWorkflow(text) ? runWorkflow(text, true) : undefined;
     },
+    taskEvent,
+    taskState: (state, data) => taskJournal?.setState(state, data),
+    needsVerification,
     controlRefs: config.shareControls === true,
     observe: (frame, share = true) =>
       guard.observe(frame, share && config.shareControls === true),
@@ -2743,7 +2959,12 @@ function connect() {
         clearBarCaptureProtection();
         visibility?.restore();
         if (!live?.speech?.recognize) {
-          try { selectWorkScreen(); } catch (error) { stop(error.message); return; }
+          try {
+            selectWorkScreen();
+          } catch (error) {
+            stop(error.message);
+            return;
+          }
         }
       }
       busy = true;
@@ -3259,6 +3480,7 @@ async function computerCommand(task) {
 ipcMain.on("command", (event, input, editor) => {
   if (!fromBar(event) || typeof input !== "string") return;
   if (!input.trim()) return;
+  clearAutoRetry();
   if (waylandOnly) return waylandCommand(event, input);
   const handled = manageLearning(input, editor);
   if (handled) return handled;
@@ -3318,6 +3540,7 @@ ipcMain.on("next", (event, act, updateRequest) => {
   // A live conversation has no words to repeat.
   if (!request) return ui("listen");
   const { text, number } = request;
+  request.autoRetries = 0;
   if (request.inspect) {
     // Look again is a read-only turn. Never replay a workflow or numbered
     // choice, even if the request was originally routed locally.
@@ -3454,10 +3677,11 @@ async function run(input, command) {
         return;
       }
       const client = connect();
-      const request = client.ask(input);
+      startTask(input, request?.readOnly ? "look-again" : "typed");
+      const running = client.ask(input);
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
-      await request.catch((e) => {
+      await running.catch((e) => {
         if (requestEpoch === epoch) client.fail(e.message);
       });
     }
@@ -3492,6 +3716,8 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  clearAutoRetry();
+  if (taskJournal) endTask("user_cancelled", "app_closed");
   visibility?.cancelFocus?.();
   browser.close();
   numbers.clear();
@@ -3665,7 +3891,10 @@ else
     function displayChanged(_, display, metrics) {
       if (bar.isDestroyed()) return;
       if (unchanged(display, metrics)) return position();
-      if (windows) { sharing.end(); ui("release"); }
+      if (windows) {
+        sharing.end();
+        ui("release");
+      }
       if (
         busy ||
         voice ||

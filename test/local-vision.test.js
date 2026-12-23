@@ -435,19 +435,25 @@ test("a question to the private model is answered and can never click", async ()
   assert(requests.every((r) => r.url.startsWith("http://127.0.0.1:1/secret/")));
 });
 
-test("the private model never repeats a click, or claims that it worked", async () => {
+test("the private model's repeated plan is re-examined and never sent twice", async () => {
   const step = {
     steps: [{ action: "click", x: 500, y: 500, effect: "none" }],
   };
-  const { client, errors, done, actions } = onDevice([
+  const { client, errors, done, actions, requests } = onDevice([
     { kind: "task" },
     step,
     { steps: [{ ...step.steps[0], x: 510, y: 495 }] },
+    { answer: "Done" },
   ]);
   await client.ask("Open the Share menu");
   assert.deepEqual(errors, []);
   assert.equal(actions.length, 1);
-  assert.match(done[0], /can’t tell if it’s finished/);
+  assert.deepEqual(done, ["Done"]);
+  assert.equal(requests.length, 4);
+  assert.match(
+    JSON.stringify(requests.at(-1).messages),
+    /same plan was not sent again/,
+  );
 });
 
 test("a rejected plan cannot erase the private model's last click", async () => {
@@ -457,11 +463,12 @@ test("a rejected plan cannot erase the private model's last click", async () => 
     { steps: [step] },
     { steps: [{ action: "open", text: "unlisted-app", effect: "none" }] },
     { steps: [step] },
+    { answer: "Done" },
   ]);
   await client.ask("Show the sharing panel");
   assert.deepEqual(errors, []);
   assert.deepEqual(actions, [step]);
-  assert.match(done[0], /can’t tell if it’s finished/);
+  assert.deepEqual(done, ["Done"]);
 });
 
 test("the private model finishes when it says so", async () => {
@@ -525,6 +532,7 @@ test("the on-device schema allows references only with sharing, and compares fre
         { kind: "task" },
         { steps: select("c111111111111-1") },
         { steps: select("c222222222222-1") },
+        ...(shared ? [{ answer: "Done" }] : []),
       ],
       {
         controlRefs: shared,
@@ -544,7 +552,7 @@ test("the on-device schema allows references only with sharing, and compares fre
     assert.deepEqual(sent, shared ? [select("c111111111111-1")] : []);
     if (shared) {
       assert.deepEqual(errors, []);
-      assert.match(done[0], /can’t tell if it’s finished/);
+      assert.deepEqual(done, ["Done"]);
     } else {
       assert.deepEqual(errors, ["Unsupported action"]);
       assert.equal(

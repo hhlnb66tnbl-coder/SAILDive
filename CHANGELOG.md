@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased · Multi-step task continuity
+
+- Keep a task alive after a recoverable Guard stop (the target changed, the page was still loading, or an action had no visible effect): take a fresh screenshot, let the model replan, and count up to three recoveries toward the preserved 64-round and new 10-minute limits. A stopped input is never replayed.
+- When the model stops after an unverified action, require up to two fresh-screen verification rounds before accepting its answer. Ending with an unresolved check now reports `model_stopped` instead of clearing the task.
+- Keep asking for a corrected plan when a model batch is rejected (up to three times), as no input ran; after an eligible whole-task failure, automatically retry the same request from fresh observation up to three times. User control, refused consent, credentials and quota failures are never auto-retried.
+- Add a local JSONL task journal with a unique task id, state and outcome, model round types, Guard results, recovery events and a bounded, redacted record. Files live under `logs/tasks/` and contain no screenshots, typed step text or keys.
+- LocalVision’s repeated-plan early exit is now a bounded recovery round. Failed stale close-up reads no longer consume the three-close-up allowance.
+
+- Allow function keys F1–F12 in the shortcut validator and all desktop drivers, so Alt+F4 can close the browser window instead of failing with `Unsupported shortcut`.
+- Teach the model to delete text with a keyboard step after a focus click: use press text `primary+a` then press text `backspace`, and do not click the field again after it looks unchanged. For a known word it now counts the characters and sends one press backspace step per character, then inspects what remains; Guard feedback and the `Invalid text` hint repeat the example.
+- A ChatCompletions response with more than one parallel desktop call is rejected without any input and re-asked one call at a time within the recovery budget.
 ## SAILDive 0.9.10 · Windows display adaptation
 
 - Choose the foreground window’s monitor at the start of a Windows request, with an explicit monitor choice available in Settings. Invalidate an old capture stream when the selected monitor or layout changes.

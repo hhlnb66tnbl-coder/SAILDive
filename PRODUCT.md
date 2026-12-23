@@ -139,7 +139,7 @@ An AI has one tool, called `desktop`, and these are the only things it can do wi
 
 With every step, the AI must also say what the step causes: pay, delete, send, move, run, agree or nothing. That can only make Opensky ask more often, never less.
 
-If DeepSeek omits the action list, sends it as text or gives too few or too many steps, Opensky can ask once for a fresh list. ChatGPT gets one chance per request to correct an oversized list, invalid screen coordinates or missing image bounds. On the first call only, it can also use that chance for an unsupported app name or shortcut. Opensky discards the entire rejected call before any action runs. The correction uses the same screen and counts toward the 20 rounds. Stop and the usual target checks still apply.
+If DeepSeek omits the action list, sends it as text or gives too few or too many steps, Opensky can ask once for a fresh list. ChatGPT gets one chance per request to correct an oversized list, invalid screen coordinates or missing image bounds. On the first call only, it can also use that chance for an unsupported app name or shortcut. Opensky discards the entire rejected call before any action runs. The correction uses the same screen and counts toward the 64 rounds. Stop and the usual target checks still apply.
 
 ### Rules
 
@@ -149,8 +149,11 @@ If DeepSeek omits the action list, sends it as text or gives too few or too many
 | **RUN-2** | An AI can ask for 1 to 8 steps at a time. All of them are checked before the first one runs. If one is wrong, none of them run. Each step must say what it does, even if it has no lasting effect. An unknown or missing effect stops the whole group. |
 | **RUN-3** | Only one task controls the desktop at a time. |
 | **RUN-4** | What’s on the screen, and what an AI says, is never treated as an instruction from you. |
-| **RUN-5** | With an API key or your own server, Opensky pauses after 20 rounds with the AI, so it can’t go on forever. |
+| **RUN-5** | With an API key or your own server, Opensky pauses after 64 rounds with the AI, so it can’t go on forever. |
 | **RUN-6** | When it isn’t listening, Opensky closes the connection to the AI 90 seconds after your last request. |
+| **RUN-7** | After a recoverable check — the target moved before input, the page was still loading, or an action showed no visible effect — Opensky can take a fresh screenshot and let the model plan again. This uses at most 3 recoveries in one task; the 64-round and 10-minute task limits still apply. A stopped input is never replayed automatically. |
+| **RUN-8** | A task is `completed` only after a final model answer with no unresolved Guard check. If the model stops while a result is still unverified, Opensky shows what it could not confirm and keeps **Look again** instead of discarding the request. |
+| **RUN-9** | After a task-level failure that passed every safety check, Opensky retries the same request from a fresh screen without waiting for a click, at most 3 times. Stop, a new command or a refused approval cancels the retry. It never auto-retries after user takeover or missing key/quota errors. |
 
 **Code and tests.** [main.js](app/main.js) decides what happens and carries out each step. [commands.js](app/commands.js) recognizes commands and checks every batch. Tests: [core](test/core.test.js), [typed command](test/typed-command.test.js), [chat completions](test/chat-completions.test.js).
 
@@ -551,7 +554,7 @@ On X11, Opensky checks the window receiving your keys before each character and 
 
 On Hyprland, bringing the bar back after a capture can give it the keyboard. If that happens, Opensky waits for the bar to lose focus and for Hyprland to confirm the handoff. It checks that the original window has the keyboard before continuing. A failed handoff pauses the affected request.
 
-**Before every click**, Opensky checks that you haven’t taken over, that the window is still the same and that the spot still looks the way it did. **After every click**, it looks again. If nothing changed near the click, it skips the remaining steps that depended on it.
+**Before every click**, Opensky checks that you haven’t taken over, that the window is still the same and that the spot still looks the way it did. **After every click**, it looks again. If nothing changed near the click, it skips the remaining steps that depended on it. A click inside a text field often changes no pixels: after the fresh screenshot the model is told not to click that field again and may send a keyboard step instead, for example press primary+a then press backspace. To remove a known word it counts the characters and sends one press backspace step per character, then looks at what remains; to replace all text it selects everything with primary+a and types the replacement.
 
 On Windows, a button or link can briefly redraw during a typed or spoken request. Before a foreground click that didn’t need a question, Opensky can look once more after 100 ms. The original appearance must return, the system must confirm the same control in the same window, and no click or key press can intervene. It never repeats the input.
 
@@ -569,6 +572,8 @@ The Windows helper that checks where keys go stays ready between requests. **Sto
 
 **If the page stays still**, Opensky suggests checking the end of the list or moving the pointer over it. For a field, check the text before typing again. A moving picture is evidence of movement, not proof that a task succeeded. A direct local scroll reports “Scroll sent” without capturing your screen.
 
+After a recoverable check — the target moved before input, the page was still loading, or an action showed no visible effect — Opensky can take a fresh screenshot and ask the model for the next safe step. This happens at most three times in a task and still counts toward its 64 model rounds and 10-minute limit. A rejected model plan caused no input, so Opensky can ask for up to three corrected plans on the same screenshot. The stopped input is never replayed. If the model stops while its action is still unverified, Opensky asks it to check the new screenshot (twice at most) before showing the usual **Look again** notice. After a failure that passed all of those checks, it automatically starts the same request again from a fresh screen, at most three times. Stop, a new command or a refused approval cancels that retry.
+
 **After its own clicks, keys and opening an app**, it gives the screen up to about a second, or two for an app, to finish drawing. If more steps follow an app that hasn’t shown its window yet, it waits up to about five seconds for it, and skips those steps if it doesn’t come. What it sees then is what the next step is compared with.
 
 ### Rules
@@ -576,7 +581,7 @@ The Windows helper that checks where keys go stays ready between requests. **Sto
 | Rule | What must stay true |
 | --- | --- |
 | **ACT-1** | A click or key press is sent at most once. Opensky never repeats one by itself, even if it can’t tell whether it worked. |
-| **ACT-2** | The target is checked again right before the click, and before Opensky’s own pointer gets there. If it moved or changed, Opensky stops. |
+| **ACT-2** | The target is checked again right before the click, and before Opensky’s own pointer gets there. If it moved or changed, that input is not sent. Opensky can look again and ask the model for a new plan; the same click is never replayed. |
 | **ACT-3** | Typing and keys only go to the window they were meant for, and to the box in it that had the keyboard. If another window is in front, or none for longer than a moment, or another box has the keyboard, or the words in the box were changed by someone else, Opensky stops. It can check this on a Mac, on Windows and on X11. On Wayland, the whole screen has to look the same. If an app doesn’t say which box has the keyboard, the check gets stricter, never weaker. If you click something or press a key right after Opensky’s own click or keys, or click while it types, the rest of the text doesn’t follow you there. On Linux, Opensky can’t count your clicks, so the whole window has to look the same. |
 | **ACT-4** | If nothing visibly changed, Opensky says that it isn’t sure. It never claims that something worked just because it clicked. After a final click, a window that appears on the next look counts as a result. A blinking caret alone doesn’t. |
 | **ACT-5** | If you’re holding a mouse button, Opensky waits up to 5 seconds for you to let go, and then pauses. If a drag begins while it borrows your mouse, it gives it back without clicking. Ordinary mouse movement on Mac and Windows doesn’t interrupt a request. |
@@ -590,7 +595,7 @@ The Windows helper that checks where keys go stays ready between requests. **Sto
 | **ACT-13** | Each model response can use its screen once. A newer observation or Stop invalidates the previous one, even if the pixels match. A click after a click, typing, shortcut, scroll or app launch needs a new view. Reject the whole invalid batch before input. For the first spoken action in Gemini Live, compare the target with the picture available when the request began, even if newer video has arrived. |
 | **ACT-14** | With **Share button names** on, a full view can include up to 48 one-use references. A click by reference must be the only step, with no coordinates. Recheck the original control after approval and just before input. A missing, ambiguous, changed or unsupported target stops the action. Never retry it as a click at a point. |
 | **ACT-15** | After an AI scroll, look for movement in the requested direction near the pointer. On Linux, check for takeover before and after each result capture. If the person moves the shared pointer, pause before reading another frame. After typing, check the field when its location is known. An unrelated change elsewhere cannot confirm either action. Check late results without sending the input again. |
-| **ACT-16** | Repeated or alternating ineffective actions pause the request. Give a specific next step. **Look again** can inspect the result of a model request but cannot replay input. A local workflow or number stays local. |
+| **ACT-16** | Repeated or alternating ineffective actions stop that attempt. Opensky can look again and ask for a different plan within the recovery limit; input that already ran is never replayed. **Look again** can inspect the result of a model request but cannot replay input. A local workflow or number stays local. |
 | **ACT-17** | One window only checks the same window before and after capture and before input. Only native button presses, plain text, navigation keys, waits and marks are eligible. Keep live sharing, global shortcuts, pointer fallback, recording and copying out of this mode. |
 
 ### Screens
@@ -1065,6 +1070,7 @@ Opensky keeps these in its own folder.
 | --- | --- |
 | `preferences.json` | Your settings and instructions as plain text, and your keys, encrypted. Changes are written to a private temporary file in the same folder before replacing the saved copy. A failed write leaves the previous settings intact. |
 | `workflows.json` | Your workflows, as plain text |
+| `logs/tasks/task-*.jsonl` | A local diagnostic for up to 30 recent AI tasks, kept for 14 days: task id, the request text with credential-like strings masked, model-round kinds, action names and coordinates, Guard results, recovery attempts and the final outcome. No screenshots, typed values, keys or model replies. |
 | `models/` | The private AI, if you downloaded it |
 | `connector/` | Codex and its desktop tool host for ChatGPT. If an older copy lacks the host, choose ChatGPT in setup to add it from the verified package. |
 | `gnome-session` | A token for the screen and remote control you let GNOME remember |

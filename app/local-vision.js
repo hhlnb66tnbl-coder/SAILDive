@@ -10,6 +10,14 @@ const { View, desktopTool, zoomInstructions } = require("./zoom");
 const { complete } = require("./complete");
 const { pointTarget } = require("./controls/map");
 const { instructions } = require("./realtime");
+const {
+  redactText,
+  summarizeSteps,
+  RECOVERY_LIMIT,
+  MAX_TASK_ROUNDS,
+  TASK_ROUND_LIMIT_MESSAGE,
+} = require("./task-log");
+const { recoverableFailure } = require("./task-recovery");
 
 const { Speech, noTranscript } = require("./speech");
 const {
@@ -344,7 +352,20 @@ class LocalVision {
         acted = false,
         last,
         retry;
-      for (let i = 0; i < 20; i++) {
+      let verificationPrompt,
+        verificationRounds = 0,
+        recoveries = 0;
+      let tookAction = false;
+      for (let i = 0; i < MAX_TASK_ROUNDS; i++) {
+        this.taskEvent?.("model_round", {
+          round: i + 1,
+          reason: verificationPrompt
+            ? "verification"
+            : i > 0
+              ? "continue"
+              : "initial",
+        });
+        this.taskState?.("RUNNING", { round: i + 1 });
         this.arm();
         this.status(dialogue ? "Thinking locally…" : "Looking…");
         if (this.here) await this.server();
@@ -363,9 +384,53 @@ class LocalVision {
           if (!answer.trim()) throw Error("Missing local model response.");
           return this.answer(text, answer);
         }
-        const shot = await view.read(() => !signal.aborted, box);
+        let shot;
+        try {
+          shot = await view.read(() => !signal.aborted, box);
+        } catch (error) {
+          if (signal.aborted) return;
+          const failure = recoverableFailure(error);
+          this.taskEvent?.("observation_error", {
+            round: i + 1,
+            recoverable: Boolean(failure),
+            reason: failure?.code || redactText(error?.message, 300),
+          });
+          if (!failure || recoveries >= RECOVERY_LIMIT) {
+            this.taskEvent?.("limit", {
+              kind: failure ? "recoveries" : "observation_error",
+              round: i + 1,
+              limit: failure ? RECOVERY_LIMIT : undefined,
+            });
+            throw error;
+          }
+          recoveries++;
+          if (box) view.retryZoom?.();
+          this.taskState?.("RECOVERING", {
+            round: i + 1,
+            reason: failure.code,
+            attempt: recoveries,
+          });
+          this.taskEvent?.("recovery", {
+            round: i + 1,
+            reason: failure.code,
+            attempt: recoveries,
+            limit: RECOVERY_LIMIT,
+          });
+          this.taskEvent?.("replan", { round: i + 1, reason: failure.code });
+          this.taskEvent?.("next_round", {
+            round: i + 2,
+            reason: "recovery",
+            scheduled: i + 1 < MAX_TASK_ROUNDS,
+          });
+          box = undefined;
+          continue;
+        }
         if (signal.aborted) return;
         const { image: frame, prompt: mode, hint } = shot;
+        this.taskEvent?.("observation", {
+          round: i + 1,
+          kind: box ? "detail" : target ? "point" : "full",
+        });
         box = undefined;
         if (
           typeof frame !== "string" ||
@@ -378,9 +443,11 @@ class LocalVision {
             target +
             " in this screenshot. Return only one [x,y] pair, normalized from 0 to 1000 with origin at the top left. No explanation or markdown."
           : retry ||
+            verificationPrompt ||
             mode ||
             (i ? "Here is the updated screen. Continue only if needed." : text);
         retry = undefined;
+        verificationPrompt = undefined;
         const annotated = hint ? hint + "\n" + prompt : prompt;
         messages.push(
           studio
@@ -399,6 +466,10 @@ class LocalVision {
         );
         this.status("Thinking locally…");
         const beforeAction = this.showStop?.();
+        this.taskEvent?.("model_request", {
+          round: i + 1,
+          kind: target ? "point" : "local_vision",
+        });
         const content = await this.complete(messages, !!target, signal);
         if (signal.aborted) return;
         if (target) {
@@ -424,6 +495,31 @@ class LocalVision {
         if (!steps.length) {
           if (!acted && !answer.trim())
             throw Error("Missing local model response.");
+          const pending =
+            !dialogue && tookAction ? this.needsVerification?.() : "";
+          if (pending && verificationRounds < 2) {
+            verificationRounds++;
+            this.taskEvent?.("replan", {
+              round: i + 1,
+              reason: "verification_pending",
+              attempt: verificationRounds,
+            });
+            messages.push({ role: "assistant", content });
+            verificationPrompt =
+              "Verification check before ending. " +
+              pending +
+              " Look at the new screenshot. If the original request is not fully done, use a next JSON step. Do not repeat an action that was already sent. If you cannot verify it, say what remains uncertain; do not claim success.";
+            this.taskEvent?.("next_round", {
+              round: i + 2,
+              reason: "verification",
+              scheduled: i + 1 < MAX_TASK_ROUNDS,
+            });
+            continue;
+          }
+          this.taskEvent?.("final_answer", {
+            round: i + 1,
+            verificationPending: Boolean(pending),
+          });
           return this.answer(text, answer);
         }
         await beforeAction?.();
@@ -455,25 +551,136 @@ class LocalVision {
         // Compare full-screen coordinates, even when the model used a
         // close-up for one of the attempts. Never repeat an uncertain click.
         const comparison = this.here && view.forComparison(checked);
-        if (this.here && last && repeats(last, comparison))
-          return this.answer(
-            text,
-            "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.",
-          );
+        if (this.here && last && repeats(last, comparison)) {
+          // The screen may simply not have settled yet. Look at a new image
+          // and let the model choose a different action; never resend this one.
+          if (recoveries >= RECOVERY_LIMIT) {
+            this.taskEvent?.("limit", {
+              kind: "recoveries",
+              round: i + 1,
+              limit: RECOVERY_LIMIT,
+            });
+            return this.answer(
+              text,
+              "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.",
+            );
+          }
+          recoveries++;
+          this.taskState?.("RECOVERING", {
+            round: i + 1,
+            reason: "repeated_plan",
+            attempt: recoveries,
+          });
+          this.taskEvent?.("recovery", {
+            round: i + 1,
+            reason: "repeated_plan",
+            attempt: recoveries,
+            limit: RECOVERY_LIMIT,
+          });
+          this.taskEvent?.("replan", {
+            round: i + 1,
+            reason: "repeated_plan",
+          });
+          messages.push({
+            role: "user",
+            content:
+              "The same plan was not sent again because the screen has not changed enough. Look at the new screenshot. Do not repeat that plan. If the task is complete, say so; otherwise choose a different safe next step.",
+          });
+          this.taskEvent?.("next_round", {
+            round: i + 2,
+            reason: "recovery",
+            scheduled: i + 1 < MAX_TASK_ROUNDS,
+          });
+          continue;
+        }
         last = comparison;
-        const result = await view.act(checked);
+        tookAction = true;
+        this.taskEvent?.("tool_call", {
+          round: i + 1,
+          ...summarizeSteps(checked),
+        });
+        let result;
+        try {
+          result = await view.act(checked);
+        } catch (error) {
+          if (signal.aborted) return;
+          const failure = recoverableFailure(error);
+          this.taskEvent?.("tool_result", {
+            round: i + 1,
+            ok: false,
+            recoverable: Boolean(failure),
+            reason: failure?.code || redactText(error?.message, 300),
+          });
+          if (!failure || recoveries >= RECOVERY_LIMIT) {
+            this.taskEvent?.("limit", {
+              kind: failure ? "recoveries" : "tool_error",
+              round: i + 1,
+              limit: failure ? RECOVERY_LIMIT : undefined,
+            });
+            throw error;
+          }
+          recoveries++;
+          this.taskState?.("RECOVERING", {
+            round: i + 1,
+            reason: failure.code,
+            attempt: recoveries,
+          });
+          this.taskEvent?.("recovery", {
+            round: i + 1,
+            reason: failure.code,
+            attempt: recoveries,
+            limit: RECOVERY_LIMIT,
+          });
+          this.taskEvent?.("replan", {
+            round: i + 1,
+            reason: failure.code,
+          });
+          messages.push({
+            role: "user",
+            content:
+              failure.feedback +
+              " The previous tool call was stopped safely and will not be replayed.",
+          });
+          this.taskEvent?.("next_round", {
+            round: i + 2,
+            reason: "recovery",
+            scheduled: i + 1 < MAX_TASK_ROUNDS,
+          });
+          continue;
+        }
         if (signal.aborted) return;
         acted = true;
+        this.taskEvent?.("tool_result", { round: i + 1, ok: true });
+        const pending = this.needsVerification?.();
+        this.taskEvent?.("guard_verification", {
+          round: i + 1,
+          ok: !pending,
+          reason: pending || null,
+        });
+        if (pending) this.taskState?.("VERIFYING", { round: i + 1 });
         if (result) messages.push({ role: "user", content: result });
+        this.taskEvent?.("next_round", {
+          round: i + 2,
+          reason: "continue",
+          scheduled: i + 1 < MAX_TASK_ROUNDS,
+        });
       }
-      throw Error("Paused after 20 steps. Ask to continue.");
+      this.taskEvent?.("limit", {
+        kind: "rounds",
+        rounds: MAX_TASK_ROUNDS,
+      });
+      throw Error(TASK_ROUND_LIMIT_MESSAGE);
     } catch (e) {
-      if (!signal.aborted)
+      if (!signal.aborted) {
+        this.taskEvent?.("task_error", {
+          message: redactText(e?.message || String(e), 500),
+        });
         this.fail(
           e.message === "fetch failed"
             ? "Check your local server and try again."
             : e.message,
         );
+      }
     }
   }
   // A question about the screen. Nothing it says can become a click.

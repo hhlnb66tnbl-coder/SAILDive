@@ -4,6 +4,7 @@ const {
   local,
   LocalCommands,
   normalizeShortcut,
+  tool,
   validate,
 } = require("../app/commands");
 const { chord } = require("../app/linux");
@@ -131,7 +132,14 @@ test("Chinese arrow commands send one key only for an exact request", () => {
 });
 
 test("model shortcuts are checked before any step in the batch runs", () => {
-  for (const text of ["f5", "shift", "alt+", "a+b", "ctrl+--help", "__proto__"])
+  for (const text of [
+    "f13",
+    "shift",
+    "alt+",
+    "a+b",
+    "ctrl+--help",
+    "__proto__",
+  ])
     assert.throws(
       () =>
         validate([
@@ -192,7 +200,7 @@ test("normalizeShortcut keeps every component, leaving empty ones invalid", () =
     ["a+b", "a+b"],
   ])
     assert.equal(normalizeShortcut(value), normalized, value);
-  for (const text of ["f5", "shift", "ctrl+--help", "__proto__", "plus"])
+  for (const text of ["f13", "shift", "ctrl+--help", "__proto__", "plus"])
     assert.throws(
       () => validate([{ action: "press", text }]),
       /Unsupported shortcut/,
@@ -222,7 +230,7 @@ test("press commands accept key aliases and stay strict about non-chords", () =>
     validate([step]);
     chord(step.text);
   }
-  for (const input of ["press enter then click", "press shift", "press f5"])
+  for (const input of ["press enter then click", "press shift", "press f13"])
     assert.equal(local(input), undefined, input);
 });
 test("spoken modifiers keep an exact shortcut local without widening the model contract", () => {
@@ -540,4 +548,29 @@ test("open still rejects web addresses and anything unlisted", () => {
       /Unsupported app/,
       text,
     );
+});
+
+test("the model is taught to count characters for Backspace after one focus click", () => {
+  const { instructions } = require("../app/realtime");
+  const description =
+    tool.parameters.properties.steps.items.properties.text.description;
+  const effectDescription =
+    tool.parameters.properties.steps.items.properties.effect.description;
+  assert.match(instructions, /backspace/i);
+  assert.match(instructions, /do not look for or delete a tab/i);
+  assert.match(instructions, /click with effect "delete" for a text edit/i);
+  assert.match(effectDescription, /text field use press Backspace/i);
+  assert.match(instructions, /count its characters/i);
+  assert.match(instructions, /four characters need four/i);
+  assert.match(instructions, /no part of the requested text remains/i);
+  assert.match(description, /backspace/i);
+  assert.match(description, /one press step per character/i);
+  assert.throws(
+    () => validate([{ action: "press", effect: "none" }]),
+    (error) => {
+      assert.match(error.message, /Invalid text/);
+      assert.match(error.hint, /backspace/i);
+      return true;
+    },
+  );
 });

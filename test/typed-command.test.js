@@ -39,6 +39,12 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
       requestSingleInstanceLock: () => false,
       quit() {},
       on() {},
+      // SAILDive sets a Windows app identity at load time. Tests may replace
+      // getPath later; this keeps the module loadable on a Windows host.
+      setName() {},
+      setPath() {},
+      setAppUserModelId() {},
+      getPath: () => os.tmpdir(),
     },
     globalShortcut: { isRegistered: () => true, unregister() {} },
     screen: {
@@ -129,6 +135,8 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     isDestroyed: () => false,
     isFocused: () => false,
     isVisible: () => true,
+    isContentProtected: () => false,
+    setContentProtection() {},
     show() {},
     focus() {},
   };

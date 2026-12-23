@@ -45,6 +45,10 @@ Opensky can click and type in apps with your desktop permissions. A model can mi
 | Gemini Live · Google AI Studio | Google receives your microphone audio and updates from your selected screen throughout a listening session. |
 | Gemini Live · OpenRouter | OpenRouter and Google receive the same kinds of audio and screen updates. |
 
+### Task diagnostics
+
+SAILDive writes one local JSONL file for each AI task in Electron’s logs folder, under `tasks/` (`app.getPath("logs")`). It records a random task id, the original request with credential-like strings masked and capped at 4,000 characters, model-round and response kinds, action names and normalized coordinates, Guard verification results, recovery events and a final outcome (`completed`, `user_cancelled`, `safety_blocked`, `recoverable_error`, `unrecoverable_error`, `model_stopped` or `timeout`). It never stores screenshot bytes, typed step text, model replies or API keys. Up to 30 task files are kept for at most 14 days. These files stay on the computer, are not sent to a provider, and deleting them is safe.
+
 ### Custom gateways
 
 Only connect to a server you trust to see your screen and suggest desktop actions. Use HTTPS for remote servers. HTTP works on `localhost`, `127.0.0.1` and `[::1]`. Since 0.9.0, HTTP also works for private network addresses (10.x, 172.16–31.x, 192.168.x, `.local` and IPv6 local addresses). Opensky warns you first, because others on a shared network could read your screenshots and key.

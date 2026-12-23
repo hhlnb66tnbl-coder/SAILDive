@@ -915,6 +915,18 @@ test("a click that arrived lets typing follow, but is never sent twice", async (
   await guard.before({ action: "type", text: "hi" }, noop);
   assert.deepEqual(events, ["ask", "ask"]);
 });
+test("an unverified text-field click can be followed by Backspace after the fresh screenshot", async () => {
+  const { guard, events } = setup({ snapshot: () => view() });
+  await guard.observe("before");
+  await guard.before(click, noop);
+  const said = await guard.after(click, true);
+  assert.match(said, /do not click it again/i);
+  assert.match(said, /backspace/i);
+  assert.equal(guard.unverified, true);
+  await guard.observe("before");
+  await guard.before({ action: "press", text: "backspace" }, noop);
+  assert.deepEqual(events, ["ask", "ask"]);
+});
 test("typing waits until the effect of the click has finished drawing", async () => {
   // A slow computer is still fading in the ring around the box.
   for (const drawing of [

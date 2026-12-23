@@ -314,3 +314,17 @@ test("Realtime checks for replays from earlier rounds before running the rest of
     assert.equal(ws.sent.length, sent);
   }
 });
+test("function keys F1–F12 are valid shortcuts, including Alt+F4 to close a window", () => {
+  for (let i = 1; i <= 12; i++) {
+    const steps = [{ action: "press", text: "f" + i, effect: "none" }];
+    validate(steps);
+    assert.equal(steps[0].text, "f" + i);
+  }
+  const close = [{ action: "press", text: "Alt + F4", effect: "none" }];
+  validate(close);
+  assert.equal(close[0].text, "alt+f4");
+  assert.throws(
+    () => validate([{ action: "press", text: "f13", effect: "none" }]),
+    /Unsupported shortcut/,
+  );
+});

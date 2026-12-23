@@ -1,4 +1,5 @@
 const WebSocket = require("ws");
+const { MAX_TASK_ROUNDS, TASK_ROUND_LIMIT_MESSAGE } = require("./task-log");
 const { isDeepStrictEqual } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
 const { validate, local, modelTool, modelSteps } = require("./commands");
@@ -455,8 +456,8 @@ class Gemini {
     if (calls.every((c) => this.seen.has(c.id))) return;
     const single = !!(turn.builtin || turn.target);
     if (single && turn.pending) return;
-    if (turn.pending || turn.rounds + calls.length > 20)
-      throw Error("Paused. Ask to continue.");
+    if (turn.pending || turn.rounds + calls.length > MAX_TASK_ROUNDS)
+      throw Error(TASK_ROUND_LIMIT_MESSAGE);
     const ids = new Set();
     const batches = calls.map((c) => {
       if (

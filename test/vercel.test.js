@@ -14,12 +14,12 @@ const speech = endpoint("whisper");
 const json = (data) => Response.json(data);
 const reply = (message) => json({ choices: [{ message }] });
 const clip = "data:audio/wav;base64,YXVkaW8=";
-const tool = (steps) =>
+const tool = (steps, id = "test-call") =>
   reply({
     role: "assistant",
     tool_calls: [
       {
-        id: "test-call",
+        id,
         type: "function",
         function: { name: "desktop", arguments: JSON.stringify({ steps }) },
       },
@@ -209,15 +209,19 @@ test("gateways see the scroll limits and an invalid amount blocks the entire bat
     const errors = [],
       sent = [];
     let schema;
+    let calls = 0;
     await client(
       async (_, options) => {
         const { tools } = JSON.parse(options.body);
         schema =
           tools[0].function.parameters.properties.steps.items.properties.dy;
-        return tool([
-          { action: "press", text: "up" },
-          { action: "scroll", dy },
-        ]);
+        return tool(
+          [
+            { action: "press", text: "up" },
+            { action: "scroll", dy },
+          ],
+          "call-" + ++calls,
+        );
       },
       {
         act: (steps) => sent.push(steps),
@@ -241,8 +245,10 @@ test("gateway failures surface actionable errors without falling back to another
       "What is this?",
     );
   }
+  let calls = 0;
   await client(
-    async () => tool([{ action: "scroll", effect: "none", dy: 9000 }]),
+    async () =>
+      tool([{ action: "scroll", effect: "none", dy: 9000 }], "call-" + ++calls),
     callback,
   ).ask("Show me more");
   assert.match(errors[0], /Vercel AI Gateway API key/);

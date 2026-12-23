@@ -29,13 +29,25 @@ const aliases = {
   "default browser": "browser",
   "google chrome": "chrome",
   "microsoft edge": "edge",
-  ...(process.platform === "win32" ? {
-    "msedge.exe": "edge", "chrome.exe": "chrome",
-    "notepad.exe": "notepad", "explorer.exe": "files", "calc.exe": "calculator",
-    "浏览器": "browser", "瀏覽器": "browser", "记事本": "notepad", "記事本": "notepad",
-    "文件资源管理器": "files", "檔案總管": "files",
-    "计算器": "calculator", "計算機": "calculator", "设置": "settings", "設定": "settings",
-  } : {}),
+  ...(process.platform === "win32"
+    ? {
+        "msedge.exe": "edge",
+        "chrome.exe": "chrome",
+        "notepad.exe": "notepad",
+        "explorer.exe": "files",
+        "calc.exe": "calculator",
+        浏览器: "browser",
+        瀏覽器: "browser",
+        记事本: "notepad",
+        記事本: "notepad",
+        文件资源管理器: "files",
+        檔案總管: "files",
+        计算器: "calculator",
+        計算機: "calculator",
+        设置: "settings",
+        設定: "settings",
+      }
+    : {}),
   "microsoft word": "word",
   "microsoft excel": "excel",
   "microsoft teams": "teams",
@@ -64,12 +76,14 @@ const openHint =
     ? " On this computer, a generic request to start or open the browser means Microsoft Edge. Use open with edge. Use chrome only if the user explicitly requests Chrome."
     : "");
 const shortcutHint =
-  "Use press for one key or chord such as down, enter, primary+l or primary+c. Ctrl, Alt, Shift and primary cannot be pressed alone." +
-  (process.platform === "win32" ? " On Windows, press meta (Win) alone to open the Start menu, or use meta+s for search." : " Meta cannot be pressed alone.");
+  'Use press for one key or chord such as down, enter, primary+l or primary+c; F1 through F12 are allowed, including alt+f4. Ctrl, Alt, Shift and primary cannot be pressed alone. To replace all text in a field, focus it, press text "primary+a", then type the replacement. To delete a known word with Backspace, count its characters first and send that many press steps with text "backspace" in one desktop call (up to eight; for example four characters need four presses). After the call inspect the screen; continue if characters remain. Do not stop after one Backspace unless only one character should go. Before saying the edit is done, look again and confirm no part of the requested text remains. If the user asks to remove or change text in a search bar, input field, or text box, edit only the text inside that field with the keyboard; do not look for or delete a tab, bookmark, tag, search result or other page item with the same words. Do not use a click with effect "delete" for a text edit. A focused text field can look unchanged: do not click it again just to focus it. Every press must include its key in text.' +
+  (process.platform === "win32"
+    ? " On Windows, press meta (Win) alone to open the Start menu, or use meta+s for search."
+    : " Meta cannot be pressed alone.");
 
 // Every desktop driver accepts these chords.
 const chordPattern =
-  "(?:(?:primary|ctrl|alt|shift|meta)\\s*\\+\\s*){0,4}(?:[a-z0-9,./=[\\]-]|space|enter|tab|escape|backspace|delete|home|end|left|right|up|down|pageup|pagedown)";
+  "(?:(?:primary|ctrl|alt|shift|meta)\\s*\\+\\s*){0,4}(?:f(?:[1-9]|1[0-2])|[a-z0-9,./=[\\]-]|space|enter|tab|escape|backspace|delete|home|end|left|right|up|down|pageup|pagedown)";
 const chordOnly = new RegExp("^" + chordPattern + "$", "i");
 const supportedShortcut = (text, platform = process.platform) =>
   chordOnly.test(text) || (platform === "win32" && text === "meta");
@@ -84,10 +98,10 @@ const aliasKeys = {
   windows: "meta",
   "win key": "meta",
   "windows key": "meta",
-  "win键": "meta",
-  "windows键": "meta",
-  "win鍵": "meta",
-  "windows鍵": "meta",
+  win键: "meta",
+  windows键: "meta",
+  win鍵: "meta",
+  windows鍵: "meta",
   super: "meta",
   os: "meta",
   gui: "meta",
@@ -189,8 +203,12 @@ function local(input, language, platform = process.platform) {
   const label = /^label ([\s\S]+)$/i.exec(input.trim());
   if (label) return { action: "label", text: label[1], x: 500, y: 400 };
   if (chineseCommands(language)) {
-    if (platform === "win32" &&
-        /^(?:请|請)?(?:(?:按下?|按一下|打开|打開|启动|啟動)\s*(?:win(?:dows)?\s*[键鍵]|开始菜单|開始功能表|開始選單))[。！？.!?]?$/i.test(input.trim()))
+    if (
+      platform === "win32" &&
+      /^(?:请|請)?(?:(?:按下?|按一下|打开|打開|启动|啟動)\s*(?:win(?:dows)?\s*[键鍵]|开始菜单|開始功能表|開始選單))[。！？.!?]?$/i.test(
+        input.trim(),
+      )
+    )
       return { action: "press", text: "meta" };
     if (
       platform === "win32" &&
@@ -251,7 +269,8 @@ function local(input, language, platform = process.platform) {
       }
       press = [...modifiers, normalizeShortcut(words.join(" "))].join("+");
     }
-    if (supportedShortcut(press, platform)) return { action: "press", text: press };
+    if (supportedShortcut(press, platform))
+      return { action: "press", text: press };
   }
   if (text === "click") return { action: "click" };
   const record = /^record (\d+)(?: seconds?)?$/.exec(text);
@@ -351,7 +370,8 @@ const tool = {
               type: "string",
               description:
                 "Literal typing, label, shortcut or app name: " +
-                appNames.join(", "),
+                appNames.join(", ") +
+                ', For press, text is the key or chord, for example "backspace", "delete" or "primary+a". To delete text, select it with primary+a or shift+arrows, then press backspace or delete. Use one press step per character for Backspace, and inspect the screen for what remains.',
             },
             dy: {
               type: "integer",
@@ -368,7 +388,7 @@ const tool = {
               type: "string",
               enum: effects,
               description:
-                "What this step itself causes. pay: buys, books or orders. delete: removes anything. send: sends, posts, publishes or shares. move: moves or renames files. run: runs a command. agree: accepts terms, installs or grants access. Otherwise none. Opensky asks the person first.",
+                "What this step itself causes. pay: buys, books or orders. delete: removes an object, message, tab or page label (for text inside a text field use press Backspace instead). send: sends, posts, publishes or shares. move: moves or renames files. run: runs a command. agree: accepts terms, installs or grants access. Otherwise none. Opensky asks the person first.",
             },
           },
         },
@@ -457,8 +477,13 @@ function validate(steps) {
     if (
       ["open", "type", "press", "label"].includes(a) &&
       (typeof s.text !== "string" || !s.text || s.text.length > 5000)
-    )
-      throw Error("Invalid text");
+    ) {
+      const error = Error("Invalid text");
+      if (a === "press")
+        error.hint =
+          'For press, text must be the key or chord, for example "backspace", "delete" or "primary+a". To delete text: focus the field, press primary+a to select, then press backspace.';
+      throw error;
+    }
     if (a === "open") {
       const name = appName(s.text);
       if (!appNames.includes(name))

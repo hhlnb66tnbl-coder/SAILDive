@@ -181,6 +181,12 @@ class View {
     };
   }
 
+  // A close-up refused because its screen binding went stale never reached the
+  // model. Do not charge that failed read against the three-close-up budget;
+  // the task-wide recovery limit still bounds the attempts.
+  retryZoom() {
+    if (this.count > 0) this.count--;
+  }
   forComparison(steps) {
     return this.#run?.forComparison?.(steps) ?? steps;
   }

@@ -2,6 +2,11 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { DeepSeek, deepseekModels } = require("../app/deepseek");
 const {
+  MAX_TASK_ROUNDS,
+  TASK_ROUND_LIMIT_MESSAGE,
+  RECOVERY_LIMIT,
+} = require("../app/task-log");
+const {
   availableKey,
   saveConfig,
   readKey,
@@ -262,36 +267,42 @@ test("DeepSeek must submit a fresh list when steps are missing or text", async (
   }
 });
 
-test("DeepSeek never corrects an invalid action or repeats a rejected call", async () => {
-  for (const [steps, id, expected, count] of [
-    [[], "new", /Expected 1–8 actions/, 2],
-    [[], "first", /Duplicate tool request/, 2],
+test("DeepSeek retries invalid plans without dispatch, then stops at the repair limit", async () => {
+  for (const [steps, expected] of [
+    [[], /Expected 1–8 actions/],
+    [[{ action: "scroll", effect: "none", dy: 4000 }], /Invalid scroll amount/],
+    ["[]", /Expected 1–8 actions/],
     [
-      [{ action: "scroll", effect: "none", dy: 4000 }],
-      "new",
-      /Invalid scroll amount/,
-      1,
-    ],
-    ["[]", "new", /Expected 1–8 actions/, 2],
-    [
-      [{ action: "press", effect: "none", text: "f5" }],
-      "new",
+      [{ action: "press", effect: "none", text: "f13" }],
       /Unsupported shortcut/,
-      1,
     ],
+    [[{ action: "type", effect: "none" }], /Invalid text/],
   ]) {
     const errors = [];
     let calls = 0;
-    await client(async () => desktop(calls++ ? id : "first", steps), {
+    await client(async () => desktop("call-" + ++calls, steps), {
       error: (message) => errors.push(message),
     }).ask("Scroll down");
-    assert.equal(calls, count);
+    assert.equal(calls, RECOVERY_LIMIT + 1);
     assert.equal(errors.length, 1);
     assert.match(errors[0], expected);
   }
+  const errors = [];
+  let calls = 0;
+  await client(
+    async () => {
+      calls++;
+      return desktop("first", []);
+    },
+    {
+      error: (message) => errors.push(message),
+    },
+  ).ask("Scroll down");
+  assert.equal(calls, 2);
+  assert.deepEqual(errors, ["Paused · Duplicate tool request."]);
 });
 
-test("DeepSeek discards a correction after Stop or a change of target", async () => {
+test("DeepSeek stops after Stop and retries a changed target without replaying", async () => {
   for (const stop of [true, false]) {
     let calls = 0;
     const errors = [];
@@ -299,7 +310,7 @@ test("DeepSeek discards a correction after Stop or a change of target", async ()
       async () => {
         if (++calls === 1) return desktop("bad", []);
         if (stop) bot.interrupt();
-        return desktop("late", [
+        return desktop("late-" + calls, [
           { action: "click", x: 5, y: 10, effect: "none" },
         ]);
       },
@@ -311,7 +322,7 @@ test("DeepSeek discards a correction after Stop or a change of target", async ()
       },
     );
     await bot.ask("Click the button");
-    assert.equal(calls, 2);
+    assert.equal(calls, stop ? 2 : 5);
     assert.deepEqual(
       errors,
       stop ? [] : ["Paused · The target changed. Ask again."],
@@ -319,7 +330,7 @@ test("DeepSeek discards a correction after Stop or a change of target", async ()
   }
 });
 
-test("DeepSeek counts the correction toward the 20-round limit", async () => {
+test("DeepSeek counts the correction toward the task round limit", async () => {
   let calls = 0,
     actions = 0;
   const errors = [];
@@ -333,9 +344,9 @@ test("DeepSeek counts the correction toward the 20-round limit", async () => {
       error: (message) => errors.push(message),
     },
   ).ask("Wait for the page");
-  assert.deepEqual(errors, ["Paused after 20 steps."]);
-  assert.equal(calls, 20);
-  assert.equal(actions, 19);
+  assert.deepEqual(errors, [TASK_ROUND_LIMIT_MESSAGE]);
+  assert.equal(calls, MAX_TASK_ROUNDS);
+  assert.equal(actions, MAX_TASK_ROUNDS - 1);
 });
 
 test("DeepSeek failures name DeepSeek", async () => {
@@ -432,54 +443,120 @@ test("a DeepSeek key is detected last, after the existing services", () => {
     "vercel",
   );
 });
-test("DeepSeek asks for a missing effect once and never dispatches an undeclared action", async () => {
-  for (const corrected of [true,false]) {
-    const actions=[], errors=[];
-    let calls=0;
-    await client(async () => {
-      calls++;
-      if(calls===1) return desktop("missing",[{action:"click",x:500,y:500}]);
-      if(calls===2) return desktop("retry",[{action:"click",x:500,y:500,...(corrected?{effect:"send"}:{})}]);
-      return reply({content:"Done"});
-    }, {
-      act:async steps=>{actions.push(steps);return "Executed"},
-      error:message=>errors.push(message),
-      done:()=>{},
-    }).ask("Click the button");
-    assert.equal(actions.length, corrected?1:0);
-    if(corrected) assert.equal(actions[0][0].effect,"send");
-    else assert.equal(errors.length,1);
+test("DeepSeek asks for a missing effect and never dispatches an undeclared action", async () => {
+  for (const corrected of [true, false]) {
+    const actions = [],
+      errors = [];
+    let calls = 0;
+    await client(
+      async () => {
+        calls++;
+        if (calls === 1)
+          return desktop("missing", [{ action: "click", x: 500, y: 500 }]);
+        if (!corrected)
+          return desktop("missing-" + calls, [
+            { action: "click", x: 500, y: 500 },
+          ]);
+        if (calls === 2)
+          return desktop("retry", [
+            { action: "click", x: 500, y: 500, effect: "send" },
+          ]);
+        return reply({ content: "Done" });
+      },
+      {
+        act: async (steps) => {
+          actions.push(steps);
+          return "Executed";
+        },
+        error: (message) => errors.push(message),
+        done: () => {},
+      },
+    ).ask("Click the button");
+    if (corrected) {
+      assert.equal(actions.length, 1);
+      assert.equal(actions[0][0].effect, "send");
+      assert.deepEqual(errors, []);
+    } else {
+      assert.equal(actions.length, 0);
+      assert.equal(calls, RECOVERY_LIMIT + 1);
+      assert.match(errors[0], /invalid response/);
+    }
   }
 });
-test("DeepSeek corrects an unsupported app once before dispatch, and never launches an unknown app", async () => {
-  for (const corrected of [true,false]) {
-    const actions=[], errors=[];
-    let calls=0,correction="";
-    await client(async (_,options)=>{
-      calls++;
-      if(calls===1)return desktop("unsupported",[{action:"open",text:"unlisted fictional program",effect:"none"}]);
-      if(calls===2){
-        correction=JSON.stringify(JSON.parse(options.body).messages.at(-1).content);
-        return desktop("retry",[{action:"open",text:corrected?"edge":"unlisted fictional program",effect:"none"}]);
-      }
-      return reply({content:"Done"});
-    },{
-      act:async steps=>{actions.push(steps);return "Executed"},
-      error:message=>errors.push(message),
-      done:()=>{},
-    }).ask("Open an app");
-    assert.match(correction,/Nothing ran in your last call/);
-    assert.equal(actions.length,corrected?1:0);
-    if(corrected) assert.equal(actions[0][0].text,"edge");
-    else assert.match(errors[0],/Unsupported app/);
+test("DeepSeek corrects an unsupported app and never launches an unknown app", async () => {
+  for (const corrected of [true, false]) {
+    const actions = [],
+      errors = [];
+    let calls = 0,
+      correction = "";
+    await client(
+      async (_, options) => {
+        calls++;
+        if (calls === 1)
+          return desktop("unsupported", [
+            {
+              action: "open",
+              text: "unlisted fictional program",
+              effect: "none",
+            },
+          ]);
+        if (calls === 2) {
+          correction = JSON.stringify(
+            JSON.parse(options.body).messages.at(-1).content,
+          );
+        }
+        if (corrected) {
+          if (calls === 2)
+            return desktop("retry", [
+              { action: "open", text: "edge", effect: "none" },
+            ]);
+          return reply({ content: "Done" });
+        }
+        return desktop("retry-" + calls, [
+          {
+            action: "open",
+            text: "unlisted fictional program",
+            effect: "none",
+          },
+        ]);
+      },
+      {
+        act: async (steps) => {
+          actions.push(steps);
+          return "Executed";
+        },
+        error: (message) => errors.push(message),
+        done: () => {},
+      },
+    ).ask("Open an app");
+    assert.match(correction, /Nothing ran in your last call/);
+    if (corrected) {
+      assert.equal(actions.length, 1);
+      assert.equal(actions[0][0].text, "edge");
+      assert.deepEqual(errors, []);
+    } else {
+      assert.equal(actions.length, 0);
+      assert.equal(calls, RECOVERY_LIMIT + 1);
+      assert.match(errors[0], /Unsupported app/);
+    }
   }
 });
-test("known Windows executable names normalize to the existing safe launch targets",()=>{
- const {validateModel}=require("../app/commands");
- for(const [original,expected] of [["msedge.exe","edge"],["记事本","notepad"],["calc.exe","calculator"]]){
-  const steps=[{action:"open",text:original,effect:"none"}];
-  validateModel(steps);
-  assert.equal(steps[0].text,expected);
- }
- assert.throws(()=>validateModel([{action:"open",text:"arbitrary.exe",effect:"none"}]),/Unsupported app/);
+test("known Windows executable names normalize to the existing safe launch targets", () => {
+  const { validateModel } = require("../app/commands");
+  for (const [original, expected] of [
+    ["msedge.exe", "edge"],
+    ["记事本", "notepad"],
+    ["calc.exe", "calculator"],
+  ]) {
+    const steps = [{ action: "open", text: original, effect: "none" }];
+    validateModel(steps);
+    assert.equal(steps[0].text, expected);
+  }
+  assert.throws(
+    () =>
+      validateModel([
+        { action: "open", text: "arbitrary.exe", effect: "none" },
+      ]),
+    /Unsupported app/,
+  );
 });

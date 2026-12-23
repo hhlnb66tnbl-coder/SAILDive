@@ -5,6 +5,7 @@ const { OpenAI } = require("../app/openai");
 const { View, validRegion } = require("../app/zoom");
 const LocalVision = require("../app/local-vision");
 const { tool, validate } = require("../app/commands");
+const { RECOVERY_LIMIT } = require("../app/task-log");
 
 const picture = (text) =>
   "data:image/jpeg;base64," + Buffer.from(text).toString("base64");
@@ -75,12 +76,17 @@ function chat(steps, id) {
 test("model tools need a known effect on every step before the first action", async () => {
   for (const effect of [undefined, null, "unknown", 0]) {
     const { callbacks, log } = setup();
+    let calls = 0;
     const client = new CustomGateway("", callbacks, async () =>
-      chat([click, { action: "press", text: "Enter", effect }], "bad"),
+      chat(
+        [click, { action: "press", text: "Enter", effect }],
+        "bad-" + ++calls,
+      ),
     );
     await client.ask("Select the item and continue");
     assert.deepEqual(log.actions, []);
     assert.deepEqual(log.errors, ["The model sent an invalid response."]);
+    assert.equal(calls, RECOVERY_LIMIT + 1);
     client.close();
   }
   // A built-in command does not come from the model's tool protocol.
@@ -185,9 +191,13 @@ test("zoom is opt-in, bounded, read-only and always a separate request", async (
       { text: "hidden" },
     ].map((patch) => [{ ...zoom, ...patch }]),
   ]) {
-    const client = new CustomGateway("", callbacks, async () => chat(steps, 1));
+    let calls = 0;
+    const client = new CustomGateway("", callbacks, async () =>
+      chat(steps, ++calls),
+    );
     await client.ask("Find the icon");
     assert.deepEqual(log.errors.splice(0), ["Invalid region"]);
+    assert.equal(calls, RECOVERY_LIMIT + 1);
   }
   assert.deepEqual([log.zooms, log.actions], [[], []]);
 });
@@ -262,11 +272,13 @@ test("the crop consumes the original binding, even if two observations use ident
     assert.equal(original, bound);
     return original.zoom(box);
   };
+  let requests = 0;
   const client = new CustomGateway("", callbacks, async () => {
     current = false;
-    return chat([zoom], 1);
+    return chat([zoom], ++requests);
   });
   await client.ask("Find the icon");
+  assert.equal(requests, 4);
   assert.deepEqual(log.errors, ["Paused · The target changed. Ask again."]);
   assert.deepEqual(log.actions, []);
 });
@@ -356,9 +368,9 @@ for (const provider of ["here", "studio", "ollama"]) {
         ...(provider === "here" ? [{ kind: "task" }] : []),
         { answer: "", steps: [zoom] },
         { answer: "", steps: [click] },
-        provider === "here"
-          ? { steps: [mapped] }
-          : { answer: "Finished", steps: [] },
+        ...(provider === "here"
+          ? [{ steps: [mapped] }, { answer: "Done" }]
+          : [{ answer: "Finished", steps: [] }]),
       ];
       const client = new LocalVision(
         null,
@@ -388,11 +400,11 @@ for (const provider of ["here", "studio", "ollama"]) {
       await client.ask("Click the small icon");
       assert.deepEqual(log.errors, []);
       assert.equal(log.done.length, 1);
-      if (provider === "here") assert.match(log.done[0], /can’t tell/);
+      assert.equal(log.done[0], provider === "here" ? "Done" : "Finished");
       assert.deepEqual(log.zooms, [{ box: region, source: full }]);
       assert.deepEqual(log.actions, [{ frame: updated, steps: [mapped] }]);
       const [start, detail, end] = requests
-        .slice(-3)
+        .slice(provider === "here" ? -4 : -3)
         .map((x) => JSON.stringify(x));
       assert.match(start, /zoom/);
       assert(detail.includes(closeup.split(",")[1]));

@@ -14,7 +14,7 @@ const { cost, needsHand } = require("./cost");
 const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
 const uncertainClick =
-  "No visible change near the click. Inspect the new image for effects elsewhere. Do not repeat the click or assume it worked.";
+  "No visible change near the click. Inspect the new image for effects elsewhere. Do not repeat the click or assume it worked. If this click was to focus a text field, do not click it again: send a keyboard step next (press text \"primary+a\", then press text \"backspace\", or type the replacement). For Backspace, send one press step per character and inspect what remains.";
 const elsewhere =
   "Something else may have the keyboard now. Inspect the new image before continuing.";
 const changed =
