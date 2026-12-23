@@ -135,11 +135,18 @@ function refresh() {
   $("words").textContent = said;
   $("rec").hidden = !recording;
   $("wave").hidden = mode !== "listening";
-  $("gear").hidden = !idle || !!prefs?.wayland;
+  const gear = $("gear");
+  gear.hidden = !idle || !!prefs?.wayland;
   const open = !$("settings").hidden;
-  $("gear").replaceChildren(draw(open ? "close" : "gear"));
-  $("gear").title = tr(open ? "Close" : "Settings");
-  $("gear").setAttribute("aria-label", $("gear").title);
+  const icon = open ? "close" : "gear";
+  // Focus and hover can refresh while a pointer is held down. Keep the icon
+  // mounted until the button actually changes between Settings and Close.
+  if (gear.dataset.icon !== icon) {
+    gear.replaceChildren(draw(icon));
+    gear.dataset.icon = icon;
+  }
+  gear.title = tr(open ? "Close" : "Settings");
+  gear.setAttribute("aria-label", gear.title);
   $("carry").hidden = mode !== "paused";
   $("mark").hidden = !["working", "done"].includes(mode);
   $("mark").className = "st " + (mode === "done" ? "ok" : "go");

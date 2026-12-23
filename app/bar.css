@@ -78,6 +78,8 @@
   opacity: 1;
   width: 30px;
 }
+/* The button owns the complete press, including the center of its SVG. */
+#gear svg { pointer-events: none; }
 #carry {
   white-space: nowrap;
 }
