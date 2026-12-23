@@ -1,7 +1,7 @@
 {
   "name": "saildive",
   "productName": "SAILDive",
-  "version": "0.9.10",
+  "version": "0.9.11",
   "private": true,
   "description": "Windows-focused desktop automation with Chinese voice recognition",
   "author": "Saad Kamal and Opensky contributors",

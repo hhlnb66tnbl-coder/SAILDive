@@ -6,7 +6,7 @@
 
 **A Windows 11–focused AI desktop automation project** with improved Chinese voice input, target verification and a sky-blue interface. SAILDive is an independent community fork of [OpenSky v0.9.9](https://github.com/saadkamal/opensky/tree/v0.9.9), maintained by `hhlnb66tnbl-coder`.
 
-> Windows x64 preview 0.9.10. Native clicks were tested on a Windows 11 2560×1440 desktop, with simulated mixed-DPI and multiple-monitor layouts. Download the unsigned [Windows setup preview](https://github.com/hhlnb66tnbl-coder/SAILDive/releases/tag/v0.9.10). It includes the upstream licensed icon, portable CPU X-ASR and Whisper; SenseVoice is optional. Real testing across additional computers is pending.
+> Windows x64 preview 0.9.11. Read the [v0.9.11 release notes](https://github.com/hhlnb66tnbl-coder/SAILDive/releases/tag/v0.9.11). This release provides source only, not a rebuilt installer. Native clicks were tested on a Windows 11 2560×1440 desktop, with simulated mixed-DPI and multiple-monitor layouts. The source uses the upstream licensed icon, portable CPU X-ASR and Whisper; SenseVoice is optional. Real testing across additional computers is pending.
 
 ## What changed?
 

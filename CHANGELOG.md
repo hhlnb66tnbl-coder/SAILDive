@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · Multi-step task continuity
+## SAILDive 0.9.11 · Multi-step task continuity
 
 - Keep a task alive after a recoverable Guard stop (the target changed, the page was still loading, or an action had no visible effect): take a fresh screenshot, let the model replan, and count up to three recoveries toward the preserved 64-round and new 10-minute limits. A stopped input is never replayed.
 - When the model stops after an unverified action, require up to two fresh-screen verification rounds before accepting its answer. Ending with an unresolved check now reports `model_stopped` instead of clearing the task.

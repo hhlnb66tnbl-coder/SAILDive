@@ -6,7 +6,7 @@
 
 **面向 Windows 11 的 AI 桌面自动化工具。** SAILDive 基于 [OpenSky v0.9.9](https://github.com/saadkamal/opensky/tree/v0.9.9) 的开源代码，围绕中文语音控制、识别定位、连续工作和交互体验进行了改进。本仓库为独立社区衍生项目，由 `hhlnb66tnbl-coder` 维护。
 
-> 当前版本为 0.9.10 Windows x64 预览版。已在 Windows 11 验证本机 2560×1440 点击及模拟混合 DPI、多显示器布局。不同电脑的真实多屏环境仍需更多验证。
+> 当前源码版本为 0.9.11 Windows x64 预览版。主要更新见 [v0.9.11 发布说明](https://github.com/hhlnb66tnbl-coder/SAILDive/releases/tag/v0.9.11)。已在 Windows 11 验证本机 2560×1440 点击及模拟混合 DPI、多显示器布局。不同电脑的真实多屏环境仍需更多验证。
 
 ## 先从这里开始
 
@@ -18,7 +18,7 @@
 | 反馈定位、语音或界面问题 | [SAILDive Issues](https://github.com/hhlnb66tnbl-coder/SAILDive/issues) |
 | 一起验证后续安装包 | [发布验证清单](docs/saildive-release-checklist.md) |
 
-**下载：** [SAILDive 0.9.10 Windows x64 安装包预览](https://github.com/hhlnb66tnbl-coder/SAILDive/releases/tag/v0.9.10)。公开安装包使用上游授权图标、X-ASR CPU 本地运行时和 Whisper；可选 SenseVoice 权重需要单独准备。安装包未签名。不同硬件、云模型和 macOS / Linux 仍待进一步验证。
+**版本说明：** [SAILDive 0.9.11](https://github.com/hhlnb66tnbl-coder/SAILDive/releases/tag/v0.9.11)。当前发布提供源码，不包含重新构建的安装包。公开源码使用上游授权图标、X-ASR CPU 本地运行时和 Whisper；可选 SenseVoice 权重需要单独准备。不同硬件、云模型和 macOS / Linux 仍待进一步验证。
 
 ## 改进内容
 
