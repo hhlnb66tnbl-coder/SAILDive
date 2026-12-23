@@ -61,7 +61,7 @@ function entries({
 class Presence {
   constructor({ state, choose, open, tr }) {
     Object.assign(this, { state, choose, open, tr });
-    this.tip = "Opensky";
+    this.tip = "SAILDive";
     ipcMain.on("menu:size", (event, height) => {
       if (event.sender !== this.menu?.webContents) return;
       if (Number.isFinite(height)) this.place(Math.ceil(height));
@@ -159,7 +159,7 @@ class Presence {
       transparent: true,
       resizable: true,
       show: false,
-      title: "Opensky",
+      title: "SAILDive",
       icon: path.join(__dirname, "../assets/icon.png"),
       webPreferences: { sandbox: true, contextIsolation: true },
     }));

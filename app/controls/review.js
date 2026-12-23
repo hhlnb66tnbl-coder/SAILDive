@@ -8,6 +8,8 @@ const {
 } = require("electron");
 const { question } = require("./question");
 const { clickPatch } = require("./map");
+const { comparisonReader } = require("./comparison-image");
+const comparison = comparisonReader(nativeImage);
 const { everywhere, onTop } = require("../visibility");
 
 // Compare the same patch of the proposed and current view. This catches a
@@ -15,11 +17,10 @@ const { everywhere, onTop } = require("../visibility");
 // `area` is the place that gets the keys, in thousandths of the screen like a
 // step. Its edge is included, where a ring or a warning would be drawn.
 const edge = 4;
-function region(frame, step, marker, area) {
-  const image = nativeImage.createFromDataURL(frame);
+function region(frame, step, marker, area, image = nativeImage.createFromDataURL(frame)) {
   const { width, height } = image.getSize();
   if (!width || !height) throw Error("Cannot check the current screen.");
-  if (area) {
+  if (area && !area.nearClick) {
     const left = Math.max(0, Math.floor((area.x * width) / 1000) - edge),
       top = Math.max(0, Math.floor((area.y * height) / 1000) - edge);
     const right = Math.ceil(((area.x + area.w) * width) / 1000) + edge,
@@ -32,8 +33,8 @@ function region(frame, step, marker, area) {
     });
   }
   if (!step.action.includes("click")) return image;
-  const w = Math.min(clickPatch.width, width),
-    h = Math.min(clickPatch.height, height);
+  const w = Math.min(area?.nearClick ? 64 : clickPatch.width, width),
+    h = Math.min(area?.nearClick ? 48 : clickPatch.height, height);
   const x = Math.min(
     width - w,
     Math.max(0, Math.round((step.x * width) / 1000 - w / 2)),
@@ -50,9 +51,9 @@ function region(frame, step, marker, area) {
 }
 function patchMatches(old, current, step, area) {
   if (!old || !current) return false;
-  if (old === current) return !nativeImage.createFromDataURL(old).isEmpty();
-  const a = region(old, step, null, area),
-    b = region(current, step, null, area);
+  if (old === current) return !comparison(old).isEmpty();
+  const a = region(old, step, null, area, comparison(old)),
+    b = region(current, step, null, area, comparison(current));
   const size = a.getSize(),
     other = b.getSize();
   if (size.width !== other.width || size.height !== other.height) return false;
@@ -62,10 +63,8 @@ function patchMatches(old, current, step, area) {
   // Ignore small JPEG fluctuations and a blinking caret, not a new button.
   // A text box is small, so it gets what a click's patch gets: 78 pixels.
   let different = 0;
-  const limit = Math.min(
-    320,
-    Math.max(area ? 78 : 0, Math.ceil((first.length / 4) * 0.003)),
-  );
+  const proportional = Math.ceil((first.length / 4) * 0.003);
+  const limit = area?.nearClick ? Math.max(3, proportional) : Math.min(320, Math.max(area ? 78 : 0, proportional));
   for (let i = 0; i < first.length; i += 4) {
     if (
       Math.abs(first[i] - second[i]) +

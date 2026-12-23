@@ -1,9 +1,9 @@
 {
   "name": "opensky",
-  "productName": "Opensky",
+  "productName": "SAILDive",
   "version": "0.9.9",
   "private": true,
-  "description": "Control your desktop by voice or text",
+  "description": "Windows-focused desktop automation with Chinese voice recognition",
   "author": "Saad Kamal and Opensky contributors",
   "main": "app/main.js",
   "scripts": {
@@ -39,7 +39,7 @@
     "costs": "node scripts/costs.js"
   },
   "build": {
-    "appId": "app.opensky.desktop",
+    "appId": "app.saildive.desktop",
     "files": [
       "app/**",
       "assets/**",
@@ -48,10 +48,7 @@
     "npmRebuild": false,
     "publish": {
       "provider": "generic",
-      "url": "https://github.com/saadkamal/opensky/releases/latest/download/",
-      "publisherName": [
-        "Monstar Lab Pte Ltd"
-      ]
+      "url": "https://github.com/hhlnb66tnbl-coder/SAILDive/releases/latest/download/"
     },
     "mac": {
       "extraResources": [
@@ -186,17 +183,18 @@
     "@tesseract.js-data/eng": "1.0.0",
     "electron-updater": "6.8.11",
     "koffi": "^3.5.0",
+    "pinyin-pro": "3.29.5",
     "tesseract-wasm": "0.11.0",
     "ws": "^8.23.2"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/saadkamal/opensky.git"
+    "url": "git+https://github.com/hhlnb66tnbl-coder/SAILDive.git"
   },
-  "homepage": "https://github.com/saadkamal/opensky",
+  "homepage": "https://github.com/hhlnb66tnbl-coder/SAILDive",
   "bugs": {
-    "url": "https://github.com/saadkamal/opensky/issues"
+    "url": "https://github.com/hhlnb66tnbl-coder/SAILDive/issues"
   },
   "engines": {
     "node": ">=22.13.0"

@@ -1,6 +1,6 @@
 /* Parts shared by every Opensky window. See design/COMPONENTS.md. */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   --ui:
     -apple-system, BlinkMacSystemFont, "SF Pro Display",
     "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
@@ -53,7 +53,7 @@ img {
   display: none !important;
 }
 :focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-ice);
   outline-offset: 3px;
 }
 svg.i {
@@ -555,3 +555,85 @@ button.ln:disabled {
     animation: turn 2.4s steps(8) infinite !important;
   }
 }
+/* SAILDive: layered surfaces and compact, responsive controls. */
+:root {
+  --surface: radial-gradient(ellipse at 7% 0%, #ffffffb0 0%, transparent 64%),
+    linear-gradient(153deg, var(--color-surface-top), var(--color-surface-bottom) 80%);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root { --surface: var(--color-surface-solid); }
+}
+.surface {
+  box-shadow: inset 0 0 0 1px var(--color-line), inset 0 1px 0 #ffffffaa,
+    inset 0 -1px 0 #2e99ca25;
+}
+.btn.pri {
+  background: linear-gradient(160deg, #ffffff, #d8f2ff);
+  color: #102a3d;
+  box-shadow: inset 0 1px 0 #ffffff91, 0 2px 5px #06182744;
+}
+.btn.pri:hover:not(:disabled) { background: linear-gradient(160deg, #ffffff, #c1eaff); }
+.btn.sec { box-shadow: inset 0 0 0 1px var(--color-line); }
+.rnd {
+  transition: background var(--motion-quick), box-shadow var(--motion-quick),
+    transform var(--motion-quick) var(--ease-out);
+}
+.rnd:hover:not(:disabled) { transform: translateY(-1px); }
+.rnd:active:not(:disabled) { transform: scale(.92); }
+.rnd.mic {
+  background: linear-gradient(150deg, #9be9ff 2%, #4fbced 55%, #2f87d4);
+  box-shadow: inset 0 1px 0 #ffffff70, 0 2px 5px #38b8e140;
+  color: #ffffff;
+}
+.rnd.stop { background: #ffffffd9; color: #176a9a; }
+.rnd.stop:hover:not(:disabled) { background: #ffdfd9; color: #862f3a; }
+.st.go {
+  background: conic-gradient(from 90deg, transparent 12%, #5c8ecd65 46%, var(--color-ice) 90%, transparent);
+  animation-duration: 1.15s;
+}
+.st.ok { box-shadow: 0 0 8px #62e7bf40; }
+button.ln, .md, .seg button {
+  transition: background var(--motion-quick), color var(--motion-quick),
+    box-shadow var(--motion-quick);
+}
+.seg button[aria-checked="true"] {
+  box-shadow: inset 0 1px 0 #dfedff23;
+}
+.field, .area, .find {
+  transition: box-shadow var(--motion-quick), background var(--motion-quick);
+}
+.sw[aria-checked="true"], [aria-checked="true"] > .sw,
+[aria-checked="true"] .r > .sw {
+  background: linear-gradient(115deg, #2498d6, #53b7e8);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rnd:hover:not(:disabled), .rnd:active:not(:disabled) { transform: none; }
+}
+
+/* The selected segment moves continuously beneath its labels. */
+.seg {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.seg::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  bottom: 2px;
+  width: calc((100% - 4px) / var(--seg-count, 1));
+  border-radius: var(--radius-small);
+  background: linear-gradient(150deg, #ffffff, #b0e5ff);
+  box-shadow: 0 1px 3px #20628e32, inset 0 1px 0 #fff;
+  transform: translateX(calc(var(--seg-index, 0) * 100%));
+  opacity: var(--seg-visible, 0);
+  transition: transform 260ms cubic-bezier(.2,.75,.2,1), opacity 160ms ease-out;
+  pointer-events: none;
+}
+.seg button { position: relative; z-index: 1; }
+.seg button[aria-checked="true"] { background: transparent; box-shadow: none; }
+.md > i { transition: box-shadow 240ms var(--ease-out), background 240ms var(--ease-out); }
+.md[aria-checked="true"] > i { background: #e5f7ff; box-shadow: inset 0 0 0 6px var(--color-ice); }
+button.ln:active:not(:disabled), .md:active:not(:disabled) { background: var(--color-fill-hover); }

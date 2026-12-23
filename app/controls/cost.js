@@ -156,6 +156,7 @@ function submits(step, app) {
 }
 function key(step, app, platform) {
   const chord = step.text.toLowerCase();
+  if (platform === "win32" && chord === "meta") return null;
   if (chord === "enter" || chord === "space") return submits(step, app);
   if (chord === "shift+enter") return null;
   if (/\+enter$/.test(chord)) return "send";

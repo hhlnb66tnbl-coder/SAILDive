@@ -1,6 +1,7 @@
-const { whisperLanguage } = require("./languages");
+const { whisperLanguage, languageCode } = require("./languages");
 const { cleanTranscript } = require("./commands");
 const { translate } = require("./i18n");
+const { correctTranscript } = require("./asr-corrector");
 // The only configurable part of a local endpoint is its TCP port. Never follow
 // redirects, send API credentials or route local requests through a hosted fallback.
 const ports = { studio: 8080, whisper: 8178, minicpm: 9060, ollama: 11434 };
@@ -16,6 +17,12 @@ function endpoint(name, env = process.env) {
 let packaged = null;
 function usePackagedWhisper(server) {
   packaged = server;
+}
+// Set by the main process. It asks the person to accept a medium-confidence
+// correction instead of acting on a guess. Without it those are left as heard.
+let confirmCorrection = null;
+function useAsrConfirmation(ask) {
+  confirmCorrection = ask;
 }
 class WhisperUnavailable extends Error {
   constructor(
@@ -291,15 +298,28 @@ async function transcribe(wav, request, signal, language, tr) {
   if (typeof text !== "string") throw Error("Missing local transcript.");
   const trimmed = cleanTranscript(text, language);
   if (hint && hint.replace(/[.。]+$/u, "") === trimmed) return "";
-  return /^(?:\[.*\]|\(.*\)|♪.*|you|thank you|thanks for watching)$/i.test(
-    trimmed,
+  if (
+    !trimmed ||
+    /^(?:\[.*\]|\(.*\)|♪.*|you|thank you|thanks for watching)$/i.test(trimmed)
   )
-    ? ""
-    : trimmed;
+    return "";
+  const repaired = correctTranscript(trimmed, languageCode(language));
+  if (repaired.changed) return repaired.text;
+  if (repaired.confidence === "low" && repaired.suggestion && confirmCorrection) {
+    let choice = "reject";
+    try {
+      choice = await confirmCorrection(repaired, signal);
+    } catch {}
+    if (signal?.aborted) return "";
+    if (choice === "accept") return repaired.suggestion;
+    if (choice === "cancel") return "";
+  }
+  return trimmed;
 }
 module.exports = {
   WhisperUnavailable,
   usePackagedWhisper,
+  useAsrConfirmation,
   studioId,
   endpoint,
   localModel,

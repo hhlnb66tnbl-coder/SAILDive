@@ -74,7 +74,7 @@ class Unseen {
     Object.assign(this, { win, needed, showing, delay, reading: 0 });
   }
   async read(picture) {
-    if (!this.needed || !this.showing() || this.win.isDestroyed())
+    if (!this.showing() || this.win.isDestroyed() || !(typeof this.needed === "function" ? this.needed() : this.needed))
       return picture();
     if (!this.reading++) this.win.setOpacity(0);
     try {

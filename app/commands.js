@@ -29,6 +29,13 @@ const aliases = {
   "default browser": "browser",
   "google chrome": "chrome",
   "microsoft edge": "edge",
+  ...(process.platform === "win32" ? {
+    "msedge.exe": "edge", "chrome.exe": "chrome",
+    "notepad.exe": "notepad", "explorer.exe": "files", "calc.exe": "calculator",
+    "浏览器": "browser", "瀏覽器": "browser", "记事本": "notepad", "記事本": "notepad",
+    "文件资源管理器": "files", "檔案總管": "files",
+    "计算器": "calculator", "計算機": "calculator", "设置": "settings", "設定": "settings",
+  } : {}),
   "microsoft word": "word",
   "microsoft excel": "excel",
   "microsoft teams": "teams",
@@ -52,14 +59,20 @@ function appName(text) {
 }
 // Keep the initial instructions and first-call correction in sync.
 const openHint =
-  "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app.";
+  "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app." +
+  (process.platform === "win32"
+    ? " On this computer, a generic request to start or open the browser means Microsoft Edge. Use open with edge. Use chrome only if the user explicitly requests Chrome."
+    : "");
 const shortcutHint =
-  "Use press for one key or chord such as down, enter, primary+l or primary+c. Modifiers (primary for Cmd or Ctrl, ctrl, alt, shift, meta) cannot be pressed alone.";
+  "Use press for one key or chord such as down, enter, primary+l or primary+c. Ctrl, Alt, Shift and primary cannot be pressed alone." +
+  (process.platform === "win32" ? " On Windows, press meta (Win) alone to open the Start menu, or use meta+s for search." : " Meta cannot be pressed alone.");
 
 // Every desktop driver accepts these chords.
 const chordPattern =
   "(?:(?:primary|ctrl|alt|shift|meta)\\s*\\+\\s*){0,4}(?:[a-z0-9,./=[\\]-]|space|enter|tab|escape|backspace|delete|home|end|left|right|up|down|pageup|pagedown)";
 const chordOnly = new RegExp("^" + chordPattern + "$", "i");
+const supportedShortcut = (text, platform = process.platform) =>
+  chordOnly.test(text) || (platform === "win32" && text === "meta");
 // Models and people spell the same keys many ways. Map every alias onto a
 // canonical chord the drivers and chordPattern already accept.
 const aliasKeys = {
@@ -69,6 +82,12 @@ const aliasKeys = {
   command: "primary",
   win: "meta",
   windows: "meta",
+  "win key": "meta",
+  "windows key": "meta",
+  "win键": "meta",
+  "windows键": "meta",
+  "win鍵": "meta",
+  "windows鍵": "meta",
   super: "meta",
   os: "meta",
   gui: "meta",
@@ -133,7 +152,7 @@ function normalizeShortcut(value) {
 // Workflows also accept these prefixes but their values are case-sensitive.
 function withoutCommandPrefix(input) {
   return input
-    .replace(/^(?:hey,?\s+)?open\s*sky,?\s+/i, "")
+    .replace(/^(?:hey,?\s+)?(?:open\s*sky|sail\s*dive),?\s+/i, "")
     .replace(/^(?:please,?\s+)?(?:can|could)\s+you\s+/i, "")
     .replace(/^please,?\s+/i, "");
 }
@@ -170,6 +189,16 @@ function local(input, language, platform = process.platform) {
   const label = /^label ([\s\S]+)$/i.exec(input.trim());
   if (label) return { action: "label", text: label[1], x: 500, y: 400 };
   if (chineseCommands(language)) {
+    if (platform === "win32" &&
+        /^(?:请|請)?(?:(?:按下?|按一下|打开|打開|启动|啟動)\s*(?:win(?:dows)?\s*[键鍵]|开始菜单|開始功能表|開始選單))[。！？.!?]?$/i.test(input.trim()))
+      return { action: "press", text: "meta" };
+    if (
+      platform === "win32" &&
+      /^(?:请|請)?(?:打开|打開|开启|開啟|启动|啟動|啟動)(?:默认|預設|默认的)?[ ]*(?:浏览器|瀏覽器|(?:Microsoft[ ]+)?Edge)[。！.!？?]?$/i.test(
+        input.trim(),
+      )
+    )
+      return { action: "open", text: "edge" };
     if (
       /^(?:打开|打開|开启|開啟) *(?:Google +)?Chrome[。！.!]?$/i.test(
         input.trim(),
@@ -180,6 +209,8 @@ function local(input, language, platform = process.platform) {
     if (arrow) return { action: "press", text: arrows[arrow[1]] };
   }
   const text = spoken(input);
+  if (platform === "win32" && /^(?:open|show) (?:the )?start menu$/.test(text))
+    return { action: "press", text: "meta" };
   // "Open up Safari", "open the calculator app" and "open my pictures folder".
   const open =
     /^open (?:up )?(?:(?:my|the) )?([a-z ]+?)(?: (app|folder))?$/.exec(text);
@@ -220,7 +251,7 @@ function local(input, language, platform = process.platform) {
       }
       press = [...modifiers, normalizeShortcut(words.join(" "))].join("+");
     }
-    if (chordOnly.test(press)) return { action: "press", text: press };
+    if (supportedShortcut(press, platform)) return { action: "press", text: press };
   }
   if (text === "click") return { action: "click" };
   const record = /^record (\d+)(?: seconds?)?$/.exec(text);
@@ -436,7 +467,7 @@ function validate(steps) {
     }
     if (a === "press") {
       s.text = normalizeShortcut(s.text);
-      if (!chordOnly.test(s.text))
+      if (!supportedShortcut(s.text))
         throw new UnsupportedCommand("Unsupported shortcut", shortcutHint);
     }
     if (a === "scroll" && (!Number.isInteger(s.dy) || Math.abs(s.dy) > 3000))
@@ -471,8 +502,26 @@ function validate(steps) {
 // are checked locally without a model supplying their consequences.
 function validateModel(steps) {
   validate(steps);
-  if (steps.some((step) => !effects.includes(step.effect)))
+  if (steps.some((step) => !effects.includes(step.effect))) {
+    try {
+      require("node:fs").appendFileSync(
+        require("node:path").join(
+          require("node:os").tmpdir(),
+          "opensky-target-debug.log",
+        ),
+        JSON.stringify({
+          at: new Date().toISOString(),
+          what: "bad-effect",
+          steps: steps.map((s) => ({
+            action: s.action,
+            effect: s.effect,
+            keys: Object.keys(s),
+          })),
+        }) + "\n",
+      );
+    } catch {}
     throw Error("The model sent an invalid response.");
+  }
   return steps;
 }
 module.exports = {

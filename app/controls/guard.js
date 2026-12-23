@@ -45,7 +45,8 @@ function expectedState(step, control) {
 function needsReview(step) {
   // A control's name comes from the active app and cannot establish intent.
   if (step.action.includes("click")) return true;
-  if (step.action === "press") return !safeKey.test(step.text);
+  if (step.action === "press")
+    return !(process.platform === "win32" && step.text === "meta") && !safeKey.test(step.text);
   return ["record", "copy_region", "type"].includes(step.action);
 }
 const mutates = (s) =>
@@ -73,7 +74,33 @@ function repeats(attempt, retry) {
   );
 }
 const asClick = ({ x, y }) => ({ action: "click", x, y });
+let diag = null;
+function note(what, data) {
+  if (what !== "stale" && what !== "nearby-match" && what !== "after") return;
+  try {
+    const fs = require("node:fs");
+    const os = require("node:os");
+    const path = require("node:path");
+    const file = path.join(os.tmpdir(), "opensky-target-repair.jsonl");
+    const entry = { at: new Date().toISOString(), what,
+      stage: data.diag?.where, action: data.diag?.action ?? data.action,
+      reason: data.reason, x: data.diag?.x ?? data.x, y: data.diag?.y ?? data.y };
+    const line = JSON.stringify(entry) + "\n";
+    if (fs.existsSync(file) && fs.statSync(file).size > 256 * 1024)
+      fs.writeFileSync(file, line);
+    else fs.appendFileSync(file, line);
+  } catch {}
+}
+const shape = (f) =>
+  f && {
+    window: f.window,
+    frame: f.frame,
+    field: f.field,
+    clicks: f.clicks,
+    strokes: f.strokes,
+  };
 const stale = () => {
+  note("stale", { diag, stack: new Error().stack });
   throw Error("Paused · The target changed. Ask again.");
 };
 const needsFocus =
@@ -103,6 +130,11 @@ function overlap(a, b) {
     h = Math.min(a.y + a.h, b.y + b.h, 1000) - y;
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
+// The box a control takes on the shared screen, in thousandths like a step.
+// A click needs its own control to match: a GIF, a video or an animation in
+// the rest of the older 240×108 click patch is not about the target.
+const controlArea = (item) =>
+  item && { x: item.left, y: item.top, w: item.w, h: item.h };
 // What has to look the same before keys are sent: the control that gets them.
 // Without one, its whole window. Null means the whole screen, which is also
 // the answer when the system couldn't say. False means keys would now go
@@ -394,6 +426,17 @@ class Guard {
       at.field = null;
     return at;
   }
+  // The window that had the keyboard is still the same one, at the same place.
+  // It is the identity a click without a named control can rely on.
+  async focusStill(focus) {
+    const at = await this.focused();
+    const same =
+      !!at &&
+      at.window === focus.window &&
+      !((at.frame || focus.frame) && !still(at.frame, focus.frame));
+    if (diag) diag.focusStill = { at: shape(at), focus: shape(focus), same };
+    return same;
+  }
   // Call this with each picture as soon as it's taken for a request. A model can
   // act on it seconds later, and by then somebody may have chosen another box.
   // Without an answer from that moment, the whole screen has to look the same.
@@ -569,6 +612,13 @@ class Guard {
     { requireReview = false, background = false } = {},
   ) {
     const { signal, observation, capture } = this;
+    diag = {
+      where: "before",
+      action: step.action,
+      x: step.x,
+      y: step.y,
+      dy: step.dy,
+    };
     this.cached = null;
     // What an earlier step knew about the person's clicks is out of date.
     this.aimed = null;
@@ -656,10 +706,25 @@ class Guard {
     signal.throwIfAborted();
     if (!frame) stale();
     this.aimed = null;
-    const seen = keys(step)
+    let seen = keys(step)
       ? await (observation ? observation.focus : this.focusedIn())
       : null;
     signal.throwIfAborted();
+    if (keys(step) && !seen && this.access.warm) {
+      // After a pause the Windows focus reader was closed. A picture cannot
+      // wait for a cold reader, but an input can: warm it and look again.
+      const warming = this.access.warm(signal);
+      // warm() returns undefined when the reader is already ready. Either way,
+      // try the focus lookup once more: the first answer may have been lost
+      // while the reader was still starting.
+      if (warming) await warming;
+      signal.throwIfAborted();
+      await check();
+      seen = await this.focusedIn();
+      signal.throwIfAborted();
+      if (diag) diag.warmed = { promise: !!warming, seen: !!seen };
+      if (seen && observation) observation.focus = seen;
+    }
     if (!observation && !this.observation)
       this.observation = { frame, map: null, focus: seen };
     // A saved sequence can outlive the connection for which someone
@@ -696,7 +761,11 @@ class Guard {
       if (words && !(await this.inWindow(await typed.window, item))) stale();
       signal.throwIfAborted();
     }
-    const before = { frame, target: item?.target };
+    const before = { frame, target: item?.target, area: controlArea(item) };
+    before.allowNearby = process.platform === "win32" && !item &&
+      step.action === "click" && step.effect === "none" && !kind &&
+      !allowed && !background && !requireReview && !this.scope?.active &&
+      !!observation?.focus;
     if (!allowed && !background && item && step.action === "click")
       before.watch = this.watchClick(check);
     // A target must still look as it did in the proposal after confirmation.
@@ -723,12 +792,21 @@ class Guard {
           at[what] - seen[what] > +(allowed === own);
         const touched = did("clicks", "click") || did("strokes", "keys");
         area = keyArea(seen, at, touched);
+        diag = {
+          ...diag,
+          seen: shape(seen),
+          at: shape(at),
+          touched,
+          keyArea: area,
+        };
         if (area === false) stale();
         this.aimed = at;
-      }
-      if (this.patchMatches(frame, now, step, area)) break;
+      } else diag = { ...diag, seen: null };
+      const watched = seen ? area : before.area;
+      if (this.patchMatches(frame, now, step, watched)) break;
+      if (before.allowNearby && await this.nearby(before, step, now, check)) break;
       if (!--looks) {
-        await this.waitForPaint(before, step);
+        await this.waitForPaint(before, step, watched);
         break;
       }
       await this.delay(100);
@@ -772,7 +850,7 @@ class Guard {
       // identical pixels. Keep the original window for the final hit check.
       const focus = click && (await observation?.focus);
       signal.throwIfAborted();
-      return focus ? { frame, focus } : { frame };
+      return focus ? { ...before, focus } : before;
     }
     if (centerButton(step, item)) {
       // Native activation can await a slow app. Preserve takeover while it runs.
@@ -803,6 +881,12 @@ class Guard {
       }
       if (paused) throw paused;
       signal.throwIfAborted();
+      note("press-result", {
+        ok: typeof ok === "string" ? ok : ok === true,
+        goal: !!goal,
+        role: item.role,
+        name: item.name,
+      });
       // Only a foreground button can fall back to the real pointer, and
       // only if the helper confirms it didn't send anything.
       if (goal && (ok === "unsent" || ok === "pointer")) stale();
@@ -852,7 +936,31 @@ class Guard {
   // An icon can briefly redraw while a typed or spoken request is pending.
   // Take at most one extra look across both pre-click checks. Never change the
   // reference picture or accept a late answer about the original control.
-  async waitForPaint(before, step) {
+  // Narrow a comparison only for an ordinary unnamed click with a matching
+  // original foreground window, preserved input counts and unchanged central pixels.
+  async nearby(before, step, now, check) {
+    const focus = await this.observation?.focus;
+    const { signal } = this;
+    signal.throwIfAborted();
+    const box = focus?.frame;
+    if (!box || !focus.window || !(step.x >= box.x && step.x < box.x + box.w &&
+        step.y >= box.y && step.y < box.y + box.h)) return false;
+    const hands = this.hands();
+    if (["clicks", "strokes"].some(key => focus[key] == null || hands[key] !== focus[key])) return false;
+    const watch = before.verify ?? this.watchClick(check);
+    if (!watch) return false;
+    const area = { nearClick: true };
+    if (!this.patchMatches(before.frame, now, step, area)) return false;
+    await watch();
+    if (!await this.focusStill(focus)) return false;
+    await watch();
+    before.area = area;
+    before.focus = focus;
+    before.verify = watch;
+    note("nearby-match", { diag });
+    return true;
+  }
+  async waitForPaint(before, step, area = before.area) {
     const { watch, target, frame } = before;
     if (!watch || before.verify) stale();
     before.verify = watch;
@@ -863,7 +971,7 @@ class Guard {
     await watch();
     const now = await this.read();
     await watch();
-    if (!this.patchMatches(frame, now, step)) stale();
+    if (!this.patchMatches(frame, now, step, area)) stale();
   }
   // Typing takes a while, and by clicking the person can choose another box, or
   // another chat in the same one. Call this before each part of the text. A page
@@ -875,9 +983,10 @@ class Guard {
         throw Error("Paused · You took control");
     };
   }
-  async recheck(before, step) {
+  async recheck(before, step, check = async () => {}) {
     const { target, frame, unanswered } = before;
     const { signal } = this;
+    diag = { ...diag, where: "recheck", action: step.action };
     if (before.verify) await before.verify();
     const same =
       target &&
@@ -899,11 +1008,24 @@ class Guard {
       signal.throwIfAborted();
       if (at?.window !== target.window) stale();
     } else if (target && same !== true) stale();
+    diag = {
+      ...diag,
+      same,
+      verify: !!before.verify,
+      watch: !!before.watch,
+      animated: !!before.animated,
+    };
     const now = await this.read();
     signal.throwIfAborted();
-    if (!this.patchMatches(frame, now, step)) {
-      if (same !== true) stale();
-      await this.waitForPaint(before, step);
+    if (!this.patchMatches(frame, now, step, before.area)) {
+      if (before.allowNearby && !before.area?.nearClick &&
+          await this.nearby(before, step, now, check)) {
+        // The original window and click point are still the same.
+      } else if (same === true) {
+        await this.waitForPaint(before, step);
+      } else {
+        stale();
+      }
     }
     if (before.focus) {
       const current = await this.focused();
@@ -952,7 +1074,7 @@ class Guard {
   async after(
     step,
     more,
-    { arrived = false, settle = false, hand, target, checkTakeover } = {},
+    { arrived = false, settle = false, hand, target, area, checkTakeover } = {},
   ) {
     if (!mutates(step)) return "";
     this.newest = null;
@@ -988,7 +1110,7 @@ class Guard {
       overlap(this.aimed.field, this.aimed.frame || everything);
     const unchanged = (frame) =>
       frame === earlier ||
-      (local && this.patchMatches(earlier, frame, step)) ||
+      (local && this.patchMatches(earlier, frame, step, area)) ||
       (scrolling &&
         !this.scrollChanged(earlier, frame, { ...scrolling, dy: step.dy })) ||
       (field && this.patchMatches(earlier, frame, step, field));
@@ -1154,6 +1276,31 @@ class Guard {
       this.reason = null;
       this.stalled = [];
     }
+    if (lost || this.unverified || this.unverifiedClick)
+      note("after", {
+        action: step.action,
+        x: step.x,
+        y: step.y,
+        same,
+        unconfirmed,
+        lost,
+        clicked,
+        waiting,
+        unseen: this.unseen,
+        unverified: this.unverified,
+        unverifiedClick: this.unverifiedClick,
+        reason: this.reason,
+        aimed: this.aimed && {
+          window: this.aimed.window,
+          field: this.aimed.field && this.aimed.field.id,
+          frame: this.aimed.frame,
+        },
+        at: at && {
+          window: at.window,
+          field: at.field && at.field.id,
+          frame: at.frame,
+        },
+      });
     this.cached = { frame, hands, at: captured };
     // Another complete call can arrive in this same model response.
     // Keep its baseline, but never reuse the previous control identities.

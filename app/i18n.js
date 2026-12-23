@@ -762,6 +762,12 @@ const korean = {
     "scroll, screenshot, open 또는 label을 사용하세요.",
   "Paused · The target changed. Ask again.":
     "일시 중지 · 대상이 변경되었습니다. 다시 요청하세요.",
+  "Target changed. Request skipped.": "대상이 변경되어 요청을 건너뛰었습니다.",
+  "Target changed. Request skipped. Listening.": "대상이 변경되어 요청을 건너뛰었습니다. 듣는 중입니다.",
+  "{reason} · Listening": "{reason} · 듣는 중",
+  "Unsupported app": "지원되지 않는 앱",
+  "Unsupported shortcut": "지원되지 않는 단축키",
+  "Couldn’t confirm the result.": "결과를 확인할 수 없습니다.",
   "Paused · GNOME couldn’t confirm your keyboard layout.":
     "일시 중지 · GNOME에서 키보드 배열을 확인할 수 없습니다.",
 
@@ -1603,6 +1609,12 @@ const simplifiedChinese = {
     "请使用 scroll、screenshot、open 或 label。",
   "Paused · The target changed. Ask again.":
     "已暂停 · 目标已改变，请重新发出指令。",
+  "Target changed. Request skipped.": "目标已改变，已跳过本次操作。",
+  "Target changed. Request skipped. Listening.": "已跳过，继续聆听。",
+  "{reason} · Listening": "{reason}，继续聆听。",
+  "Unsupported app": "应用名称不受支持",
+  "Unsupported shortcut": "快捷键不受支持",
+  "Couldn’t confirm the result.": "无法确认操作结果",
   "Paused · GNOME couldn’t confirm your keyboard layout.":
     "已暂停 · GNOME 无法确认当前的键盘布局。",
 
@@ -2506,6 +2518,12 @@ const traditionalChinese = {
     "請使用 scroll、screenshot、open 或 label。",
   "Paused · The target changed. Ask again.":
     "已暫停 · 目標已變更，請重新發出指令。",
+  "Target changed. Request skipped.": "目標已變更，已跳過本次操作。",
+  "Target changed. Request skipped. Listening.": "已跳過，繼續聆聽。",
+  "{reason} · Listening": "{reason}，繼續聆聽。",
+  "Unsupported app": "應用程式名稱不受支援",
+  "Unsupported shortcut": "快速鍵不受支援",
+  "Couldn’t confirm the result.": "無法確認操作結果",
   "Paused · GNOME couldn’t confirm your keyboard layout.":
     "已暫停 · GNOME 無法確認目前的鍵盤配置。",
 
@@ -2728,7 +2746,11 @@ function translate(locale, text, values = {}) {
   const messages = translations[locale];
   const message =
     messages && Object.hasOwn(messages, text) ? messages[text] : text;
-  return message.replace(/\{([a-z]+)\}/g, (token, key) =>
+  const branded = Object.values(translations).some(table => Object.hasOwn(table, text)) ||
+    text === "Opensky" || text.startsWith("Opensky · ")
+    ? message.replace(/\bOpensky\b/g, "SAILDive")
+    : message;
+  return branded.replace(/\{([a-z]+)\}/g, (token, key) =>
     Object.hasOwn(values, key) ? String(values[key]) : token,
   );
 }
@@ -2737,7 +2759,6 @@ function translate(locale, text, values = {}) {
 // Text nodes are replaced without touching HTML, controls, or command values.
 function translateDocument(doc, locale) {
   doc.documentElement.lang = locale;
-  if (!Object.hasOwn(translations, locale)) return;
   const nodes = doc.createTreeWalker(doc.body, 4);
   for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
     if (node.parentElement?.closest("script, style")) continue;

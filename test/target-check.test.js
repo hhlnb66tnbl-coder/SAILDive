@@ -972,3 +972,48 @@ test("no name or text of the control is kept", async () => {
   const seen = await desk.guard.observation.focus;
   assert.doesNotMatch(JSON.stringify(seen), /secret/);
 });
+test("a stable unnamed click beside a changed patch proceeds without waiting", async () => {
+  places.nearbyChange = box(800, 430, 100, 40);
+  places.clickTarget = box(700, 430, 40, 40);
+  const step = { ...click, effect: "none" };
+  const desk = desktop();
+  desk.guard.inFront = () => "browser";
+  await desk.look();
+  desk.draw("nearbyChange", 0);
+  const before = await desk.guard.before(step, fine);
+  assert.equal(before.area.nearClick, true);
+  assert.equal(desk.waits, 0);
+  desk.draw("nearbyChange", 90);
+  await desk.guard.recheck(before, step, fine);
+  assert.equal(desk.waits, 0);
+  desk.draw("clickTarget", 0);
+  await assert.rejects(desk.guard.recheck(before, step, fine), changed);
+});
+test("narrow comparison refuses a changed window, manual input or a sensitive action", async () => {
+  places.nearbyChange = box(800, 430, 100, 40);
+  places.clickTarget = box(700, 430, 40, 40);
+  for (const failure of ["focus", "input", "effect", "target"]) {
+    const desk = desktop();
+    desk.guard.inFront = () => "browser";
+    await desk.look();
+    desk.draw("nearbyChange", 0);
+    if (failure === "focus") desk.focus.window = "other";
+    if (failure === "input") desk.clicks++;
+    if (failure === "target") desk.draw("clickTarget", 0);
+    const step = { ...click, effect: failure === "effect" ? "send" : "none" };
+    await assert.rejects(desk.guard.before(step, fine), changed);
+    assert.equal(desk.waits, 0);
+  }
+});
+test("narrow comparison can be established at the final check", async () => {
+  places.nearbyChange = box(800, 430, 100, 40);
+  const desk = desktop();
+  desk.guard.inFront = () => "browser";
+  await desk.look();
+  const step = { ...click, effect: "none" };
+  const before = await desk.guard.before(step, fine);
+  desk.draw("nearbyChange", 0);
+  await desk.guard.recheck(before, step, fine);
+  assert.equal(before.area.nearClick,true);
+  assert.equal(desk.waits,0);
+});

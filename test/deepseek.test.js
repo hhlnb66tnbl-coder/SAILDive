@@ -432,3 +432,54 @@ test("a DeepSeek key is detected last, after the existing services", () => {
     "vercel",
   );
 });
+test("DeepSeek asks for a missing effect once and never dispatches an undeclared action", async () => {
+  for (const corrected of [true,false]) {
+    const actions=[], errors=[];
+    let calls=0;
+    await client(async () => {
+      calls++;
+      if(calls===1) return desktop("missing",[{action:"click",x:500,y:500}]);
+      if(calls===2) return desktop("retry",[{action:"click",x:500,y:500,...(corrected?{effect:"send"}:{})}]);
+      return reply({content:"Done"});
+    }, {
+      act:async steps=>{actions.push(steps);return "Executed"},
+      error:message=>errors.push(message),
+      done:()=>{},
+    }).ask("Click the button");
+    assert.equal(actions.length, corrected?1:0);
+    if(corrected) assert.equal(actions[0][0].effect,"send");
+    else assert.equal(errors.length,1);
+  }
+});
+test("DeepSeek corrects an unsupported app once before dispatch, and never launches an unknown app", async () => {
+  for (const corrected of [true,false]) {
+    const actions=[], errors=[];
+    let calls=0,correction="";
+    await client(async (_,options)=>{
+      calls++;
+      if(calls===1)return desktop("unsupported",[{action:"open",text:"unlisted fictional program",effect:"none"}]);
+      if(calls===2){
+        correction=JSON.stringify(JSON.parse(options.body).messages.at(-1).content);
+        return desktop("retry",[{action:"open",text:corrected?"edge":"unlisted fictional program",effect:"none"}]);
+      }
+      return reply({content:"Done"});
+    },{
+      act:async steps=>{actions.push(steps);return "Executed"},
+      error:message=>errors.push(message),
+      done:()=>{},
+    }).ask("Open an app");
+    assert.match(correction,/Nothing ran in your last call/);
+    assert.equal(actions.length,corrected?1:0);
+    if(corrected) assert.equal(actions[0][0].text,"edge");
+    else assert.match(errors[0],/Unsupported app/);
+  }
+});
+test("known Windows executable names normalize to the existing safe launch targets",()=>{
+ const {validateModel}=require("../app/commands");
+ for(const [original,expected] of [["msedge.exe","edge"],["记事本","notepad"],["calc.exe","calculator"]]){
+  const steps=[{action:"open",text:original,effect:"none"}];
+  validateModel(steps);
+  assert.equal(steps[0].text,expected);
+ }
+ assert.throws(()=>validateModel([{action:"open",text:"arbitrary.exe",effect:"none"}]),/Unsupported app/);
+});

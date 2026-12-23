@@ -48,22 +48,27 @@ function movePointer(step, pixel) {
   const at = `translate(${x}px, ${y}px)`;
   if (!peak?.isConnected) {
     peak = document.createElement("div");
-    peak.innerHTML =
-      '<svg viewBox="12 20 102 80"><path d="M18 87 65 29q4-5 7 1l37 57-38-24z"/></svg>';
+    peak.innerHTML = `<svg viewBox="-4 -4 40 40" aria-hidden="true">
+      <defs><linearGradient id="cursorA" x1="0" y1="0" x2="0.1" y2="1">
+        <stop stop-color="#00617b"/><stop offset="0.56" stop-color="#003c77"/><stop offset="1" stop-color="#09006a"/>
+      </linearGradient></defs>
+      <path d="M0 0 C2 -2 5 -1.5 8 -0.5 L27 5.5 C34 8 35 16 30 20 C27 22 22 22 20 24 C17 27 18 32 14 34 C10 36 5 33 4 29 L-1 8 C-2 4 -2 2 0 0Z"
+        fill="url(#cursorA)" stroke="#28d9f3" stroke-width="1.2" stroke-linejoin="round"/>
+    </svg>`;
     peak.className = "pointer";
     document.body.append(peak);
-    // The first time, it comes up from a little below.
-    peak.style.transform = at + " translate(40px, 60px)";
-    void peak.offsetWidth;
+    // Start at the target without animating from the window origin.
+    peak.style.transform = at;
   }
-  peak.className = step.slow ? "pointer slow" : "pointer";
+  peak.classList.toggle("slow", !!step.slow);
   peak.style.transform = at;
 }
 function tapPointer() {
-  if (!peak) return;
-  peak.classList.remove("tap");
-  void peak.offsetWidth;
-  peak.classList.add("tap");
+  if (!peak?.isConnected || peak.classList.contains("tap") ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const marker = peak;
+  marker.classList.add("tap");
+  marker.querySelector("svg").addEventListener("animationend", () => marker.classList.remove("tap"), { once: true });
 }
 sky.on("clear", () => document.body.replaceChildren());
 sky.on("mark", (s, pixel) => {

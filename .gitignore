@@ -14,3 +14,16 @@ vendor/
 *.key
 coverage/
 preferences.json
+
+# Local speech / diagnostics
+/asr.json
+*.jsonl
+*.onnx
+*.wav
+*.asar
+*.exe
+*.zip
+*.sqlite
+.venv/
+venv/
+__pycache__/

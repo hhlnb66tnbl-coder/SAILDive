@@ -147,13 +147,77 @@ class PackagedServer {
   }
 }
 
+// Windows backends that live next to the original Whisper files. Each is a
+// loopback server with the same /health and /inference protocol. SenseVoice is
+// the default Chinese recogniser; the old X-ASR and Whisper remain switchable.
+const extras = {
+  sensevoice: {
+    files: [
+      "sensevoice/server.py",
+      "sensevoice/venv/Scripts/python.exe",
+      "sensevoice/model.int8.onnx",
+      "sensevoice/tokens.txt",
+    ],
+    program: "sensevoice/venv/Scripts/python.exe",
+    args: (dir, port, path) => [
+      join(dir, "sensevoice", "server.py"),
+      "--port",
+      String(port),
+      "--request-path",
+      path,
+      "--threads",
+      "4",
+    ],
+  },
+  xasr: {
+    files: [
+      "xasr/server.py",
+      "xasr/venv/Scripts/python.exe",
+      "xasr/model/encoder-480ms.onnx",
+      "xasr/model/decoder-480ms.onnx",
+      "xasr/model/joiner-480ms.onnx",
+      "xasr/model/tokens.txt",
+    ],
+    program: "xasr/venv/Scripts/python.exe",
+    args: (dir, port, path) => [
+      join(dir, "xasr", "server.py"),
+      "--port",
+      String(port),
+      "--request-path",
+      path,
+    ],
+  },
+};
+const backendOrder = ["sensevoice", "xasr", "whisper"];
+
+function backendAvailable(dir, platform, name) {
+  if (name === "whisper")
+    return files(platform).every((file) => existsSync(join(dir, file)));
+  if (platform !== "win32" || !Object.hasOwn(extras, name)) return false;
+  return extras[name].files.every((file) => existsSync(join(dir, file)));
+}
+
+// options.backend: "auto" (default), "sensevoice", "xasr" or "whisper".
+// Auto prefers the new Chinese model and falls back to the older installs.
 class WhisperServer extends PackagedServer {
+  constructor(dir, options = {}) {
+    super(dir, options);
+    this.requested = options.backend || "auto";
+    this.backend =
+      this.requested === "auto"
+        ? backendOrder.find((name) => backendAvailable(dir, this.platform, name)) ||
+          "whisper"
+        : this.requested;
+    if (this.backend !== "whisper" && !Object.hasOwn(extras, this.backend))
+      throw Error("Unknown speech backend: " + this.backend);
+    if (extras[this.backend]) this.programs = [extras[this.backend].program];
+  }
   available() {
-    return files(this.platform).every((name) =>
-      existsSync(join(this.dir, name)),
-    );
+    return backendAvailable(this.dir, this.platform, this.backend);
   }
   args(port, path) {
+    if (extras[this.backend])
+      return extras[this.backend].args(this.dir, port, path);
     // Use a relative model path. The server can't open one that contains
     // characters outside the Windows code page, like some account names.
     return [
@@ -184,6 +248,9 @@ class WhisperServer extends PackagedServer {
 module.exports = {
   PackagedServer,
   WhisperServer,
+  backendAvailable,
+  backendOrder,
+  extras,
   files,
   programs,
   model,

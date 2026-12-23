@@ -673,7 +673,7 @@ const pages = {
   },
   updates() {
     return [
-      row("Opensky " + prefs.version, prefs.updateProgress, ""),
+      row("SAILDive " + prefs.version, prefs.updateProgress, ""),
       prefs.packaged &&
         toggles(
           tr(prefs.updatesItself ? "Update automatically" : "Check every day"),
@@ -813,7 +813,7 @@ async function recordShortcut() {
 function draw1(title, back, ...nodes) {
   const main = !title;
   panel.classList.toggle("paged", !main);
-  $("settings").replaceChildren(
+  const content = h(".settings-page", null,
     ...(main
       ? []
       : [
@@ -831,9 +831,22 @@ function draw1(title, back, ...nodes) {
         ]),
     ...nodes.flat().filter(Boolean),
   );
+  $("settings").replaceChildren(content);
+  return content;
+}
+let settingsRefreshTimer;
+function animateSettingsPage(content, direction) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const offset = direction === 0 ? "translateY(9px)" : `translateX(${direction * 24}px)`;
+  content.dataset.motionUntil = String(Date.now() + 270);
+  content.animate(
+    [{ opacity: 0.15, transform: offset }, { opacity: 1, transform: "translate(0, 0)" }],
+    { duration: 260, easing: "cubic-bezier(.2,.75,.2,1)" },
+  );
 }
 const positions = new Map();
 function go(next) {
+  clearTimeout(settingsRefreshTimer);
   navigation++;
   checkError = false;
   stopRecording();
@@ -842,7 +855,8 @@ function go(next) {
   const [title, back] = titles[next] || [];
   if (back === from) positions.set(from, settings.scrollTop);
   page = next;
-  draw1(title, back, pages[next]());
+  const content = draw1(title, back, pages[next]());
+  const direction = !from ? 0 : titles[from]?.[1] === next ? -1 : 1;
   // Fit the page with or without the command bar before scrollTop is clamped.
   refresh();
   const opener = settings.querySelector(`[data-page="${from}"]`);
@@ -856,12 +870,14 @@ function go(next) {
     const last = Math.floor(settings.scrollTop + row.top - view.top);
     const saved = positions.get(next) ?? 0;
     settings.scrollTop = Math.min(last, Math.max(first, saved));
+    animateSettingsPage(content, direction);
     return;
   }
   settings.scrollTop = 0;
   // Start at the search field or the title, so Tab reaches the controls next.
   if (next !== "main")
     settings.querySelector("input.find, [role=heading]").focus();
+  animateSettingsPage(content, direction);
 }
 function openSettings(next = "main") {
   if (prefs?.wayland) return;
@@ -872,6 +888,7 @@ function openSettings(next = "main") {
   go(Object.hasOwn(pages, next) ? next : "main");
 }
 function closeSettings() {
+  clearTimeout(settingsRefreshTimer);
   navigation++;
   checkResults = [];
   stopRecording();
@@ -899,6 +916,16 @@ function applyPrefs(next) {
     ["instructions", "models", "language"].includes(page)
   )
     return;
+  clearTimeout(settingsRefreshTimer);
+  // Keep the same controls mounted while a selection or page is moving.
+  const until = Math.max(0, ...Array.from($("settings").querySelectorAll("[data-motion-until]"), node => Number(node.dataset.motionUntil)));
+  if (until > Date.now() && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const version = navigation;
+    settingsRefreshTimer = setTimeout(() => {
+      if (navigation === version) applyPrefs(prefs);
+    }, until - Date.now());
+    return;
+  }
   const top = $("settings").scrollTop;
   const list = () => [...$("settings").querySelectorAll("button, input")];
   const at = list().indexOf(document.activeElement);

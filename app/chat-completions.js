@@ -7,6 +7,7 @@ const {
   validate,
   maxSteps,
   InvalidStepCount,
+  UnsupportedCommand,
   LocalCommands,
 } = require("./commands");
 const { View, desktopTool } = require("./zoom");
@@ -234,23 +235,33 @@ class ChatCompletions {
         } catch {
           throw Error("Invalid tool arguments from " + label + ".");
         }
+        if (this.constructor.correctMissingEffect && Array.isArray(parsed?.steps) &&
+            parsed.steps.some(step => step && step.effect == null) &&
+            correctionRound === undefined) {
+          correctionRound = i + 1;
+          messages.at(-1).content.push({
+            type: "text",
+            text: "Nothing ran in your last call. Each step must declare its effect using the tool schema. Include the correct effect in a fresh desktop call or answer in text.",
+          });
+          continue;
+        }
         let next;
         try {
           next = view.resolve(parsed?.steps);
         } catch (error) {
-          if (
-            !this.constructor.correctBatchSize ||
-            correctionRound !== undefined ||
-            !(error instanceof InvalidStepCount)
-          )
-            throw error;
-          // Discard even a string that looks like steps. Only a fresh
-          // tool call can supply actions, within the same round limit.
+          const batchSize = this.constructor.correctBatchSize && error instanceof InvalidStepCount;
+          const unsupported = this.constructor.correctUnsupportedCommand && error instanceof UnsupportedCommand && error.message === "Unsupported app";
+          if (correctionRound !== undefined || (!batchSize && !unsupported)) throw error;
+          // Nothing in the rejected batch went to the desktop. Allow one
+          // corrected tool call on the same bound observation.
           correctionRound = i + 1;
           const size = box ? "one step" : `1 to ${maxSteps} steps`;
+          const guidance = unsupported ? error.hint :
+            `Send a steps array with ${size} in the next desktop call.`;
           messages.at(-1).content.push({
             type: "text",
-            text: `Nothing ran in your last call. Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
+            text: "Nothing ran in your last call. Do not repeat earlier actions. " +
+              guidance + " Answer in text if no safe action is possible.",
           });
           continue;
         }
@@ -269,6 +280,20 @@ class ChatCompletions {
       throw Error("Paused after 20 steps.");
     } catch (e) {
       if (turn.signal.aborted) return;
+      try {
+        require("node:fs").appendFileSync(
+          require("node:path").join(
+            require("node:os").tmpdir(),
+            "opensky-target-debug.log",
+          ),
+          JSON.stringify({
+            at: new Date().toISOString(),
+            what: "ask-error",
+            message: e.message,
+            stack: e.stack,
+          }) + "\n",
+        );
+      } catch {}
       this.fail(
         e?.name === "TimeoutError" || e instanceof IncompleteResponseError
           ? this.failure(e)

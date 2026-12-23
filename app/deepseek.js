@@ -24,8 +24,11 @@ async function deepseekModels(key, request = fetch) {
 class DeepSeek extends WhisperGateway {
   static stream = true;
   static correctBatchSize = true;
+  static correctUnsupportedCommand = true;
   static label = "DeepSeek";
   static endpoint = base + "/chat/completions";
+  // Request the required effect again before dispatching any action.
+  static correctMissingEffect = true;
   // Thinking is on by default and would need reasoning_content round-trips.
   options() {
     return { ...super.options?.(), thinking: { type: "disabled" } };

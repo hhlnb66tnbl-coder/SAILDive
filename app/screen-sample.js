@@ -25,27 +25,27 @@ function detailRect(width, height, { x, y, w, h }) {
   };
 }
 
-function drawScreen(canvas, source, rect, detail = false) {
+function drawScreen(canvas, source, rect, detail = false, maximum = 1440) {
   const { x, y, width, height } = rect;
-  const scale = Math.min(1, 1440 / Math.max(width, height));
+  const scale = Math.min(1, maximum / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
   canvas.getContext("2d").drawImage(source, x, y, width, height, 0, 0, w, h);
-  return canvas.toDataURL("image/jpeg", detail ? 0.92 : 0.78);
+  return canvas.toDataURL("image/jpeg", detail || maximum > 1440 ? 0.92 : 0.78);
 }
 
 // Freeze just this frame while encoding both images. Only the close-up goes
 // to the model. The overview stays local for focus and later click checks.
-function detailSample(canvas, video, box) {
+function detailSample(canvas, video, box, maximum = 1440) {
   const sample = new VideoFrame(video, { timestamp: 0 });
   try {
     const { displayWidth: width, displayHeight: height } = sample;
     const { rect, region } = detailRect(width, height, box);
     return {
-      frame: drawScreen(canvas, sample, { x: 0, y: 0, width, height }),
-      image: drawScreen(document.createElement("canvas"), sample, rect, true),
+      frame: drawScreen(canvas, sample, { x: 0, y: 0, width, height }, false, maximum),
+      image: drawScreen(document.createElement("canvas"), sample, rect, true, maximum),
       region,
     };
   } finally {

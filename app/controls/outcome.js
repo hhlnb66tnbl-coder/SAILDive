@@ -77,8 +77,9 @@ function scrollMoved(a, b, { x, y, dy }) {
   );
 }
 function scrollCheck(nativeImage) {
+  const comparison = require("./comparison-image").comparisonReader(nativeImage);
   function decode(frame) {
-    const image = nativeImage.createFromDataURL(frame);
+    const image = comparison(frame);
     if (image.isEmpty()) return null;
     return { ...image.getSize(), bytes: image.toBitmap() };
   }

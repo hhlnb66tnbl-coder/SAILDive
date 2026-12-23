@@ -386,11 +386,25 @@ function createBrowser(electron) {
         local.throwIfAborted();
         if (yes !== true) fail("cancelled");
         await checkpoint();
-        if (
-          action === "click" &&
-          (await preview(wc, info, wait)).frame !== picture.frame
-        )
-          fail("changed");
+        if (action === "click") {
+          let frame = (await preview(wc, info, wait)).frame;
+          if (frame !== picture.frame) {
+            // A video, GIF or dynamic wallpaper in the preview keeps changing
+            // every time it is captured. The DOM check above still holds: the
+            // same node is in the same place and state. A page change settles
+            // into a new picture instead, so look a few more times.
+            let moving = false;
+            for (let i = 0; i < 3; i++) {
+              await checkpoint();
+              await wait(new Promise((resolve) => setTimeout(resolve, 100)));
+              const next = (await preview(wc, info, wait)).frame;
+              if (next === frame || next === picture.frame) break;
+              frame = next;
+              moving = i === 2;
+            }
+            if (!moving) fail("changed");
+          }
+        }
         await checkpoint();
         // No await between the last cancellation check and dispatch. The
         // isolated world rechecks the same DOM node in the dispatch task.

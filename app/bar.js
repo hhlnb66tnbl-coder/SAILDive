@@ -67,7 +67,7 @@ function fit() {
   if (!height) return;
   resize(Math.max(width, size.width), Math.max(height, size.height));
   clearTimeout(shrink);
-  shrink = setTimeout(() => resize(width, panel.offsetHeight || height), 430);
+  shrink = setTimeout(() => resize(width, panel.offsetHeight || height), 320);
 }
 new ResizeObserver(fit).observe(panel);
 // Moving to a shorter display can leave the panel itself unchanged. Fit
@@ -85,6 +85,7 @@ function announce(text) {
 function refresh() {
   const typed = !!input.value.trim();
   const idle = mode === "idle";
+  panel.dataset.mode = mode;
   const running =
     voice || busy || ["listening", "working", "waiting"].includes(mode);
   const recording = mode === "recording";
@@ -291,6 +292,20 @@ function fail(e) {
 }
 function finish({ kind, text, notice: problem }) {
   clearTimeout(startErrorTimer);
+  if (kind === "skipped") {
+    closeSheet();
+    waiting = false;
+    if (!voice) {
+      show("idle");
+      return;
+    }
+    show("listening", text);
+    announce(text);
+    doneTimer = setTimeout(() => {
+      if (voice && mode === "listening" && said === text) show("listening");
+    }, 4000);
+    return;
+  }
   if (kind === "notice") return notice(problem);
   if (kind === "paused") return show("paused", text);
   if (kind === "missed" || kind === "note") {
@@ -582,14 +597,14 @@ function capture() {
   return opening;
 }
 const frameCanvas = document.createElement("canvas");
-async function media(kind, arg, fresh = false, windowOnly = false) {
+async function media(kind, arg, fresh = false, windowOnly = false, maximum = 1440) {
   if (fresh) {
     // Bind every GNOME recording to a new verified source. Leave the voice
     // session and any newer recording alone on failure or cancellation.
     releaseDisplay();
     const current = displayVersion;
     try {
-      return await media(kind, arg);
+      return await media(kind, arg, false, windowOnly, maximum);
     } finally {
       if (current === displayVersion) releaseDisplay();
     }
@@ -622,9 +637,9 @@ async function media(kind, arg, fresh = false, windowOnly = false) {
     return blob.arrayBuffer();
   }
   const { videoWidth: w, videoHeight: h } = video;
-  if (kind === "zoom") return detailSample(frameCanvas, video, arg);
+  if (kind === "zoom") return detailSample(frameCanvas, video, arg, maximum);
   if (kind !== "crop")
-    return drawScreen(frameCanvas, video, { x: 0, y: 0, width: w, height: h });
+    return drawScreen(frameCanvas, video, { x: 0, y: 0, width: w, height: h }, false, maximum);
   const c = document.createElement("canvas");
   const r = arg;
   c.width = Math.max(1, Math.round((w * r.w) / 1000));
@@ -787,7 +802,7 @@ sky.on("ui", async (name, data) => {
         sky.send(
           "result",
           data.id,
-          await media(data.kind, data.arg, data.fresh, data.windowOnly),
+          await media(data.kind, data.arg, data.fresh, data.windowOnly, data.maximum),
         );
       } catch (e) {
         sky.send("result", data.id, null, e.message);

@@ -48,11 +48,26 @@ function bindScreen(
     const hands = guard.hands();
     const shot = await media("zoom", box);
     check();
-    if (
-      !shot?.image ||
-      !patchMatches(frame, shot.frame, { action: "wait" }, box)
-    )
-      throw Error(changed);
+    if (!shot?.image) throw Error(changed);
+    if (!patchMatches(frame, shot.frame, { action: "wait" }, box)) {
+      // A video, GIF or animation inside the close-up keeps changing its
+      // pixels. Look again a few times: motion that goes on is not a moved
+      // target, while a new picture that settles still is.
+      let moving = false;
+      if (typeof guard.read === "function") {
+        let last = shot.frame;
+        for (let i = 0; i < 3; i++) {
+          const next = await guard.read();
+          check();
+          if (!next) break;
+          if (patchMatches(last, next, { action: "wait" }, box)) break;
+          if (patchMatches(frame, next, { action: "wait" }, box)) break;
+          last = next;
+          moving = i === 2;
+        }
+      }
+      if (!moving) throw Error(changed);
+    }
     guard.saw(shot.frame, hands);
     const { width, height } = display.bounds;
     return { ...shot, bounds: { width, height } };

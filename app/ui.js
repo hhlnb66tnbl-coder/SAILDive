@@ -89,6 +89,7 @@ function toggles(title, detail, on, change, props) {
   );
   node.onclick = async () => {
     const next = node.getAttribute("aria-checked") !== "true";
+    node.dataset.motionUntil = String(Date.now() + 280);
     node.setAttribute("aria-checked", String(next));
     node.disabled = true;
     try {
@@ -106,6 +107,7 @@ function toggles(title, detail, on, change, props) {
 function choose(group, options, current, change) {
   const pick = async (node, value) => {
     const before = options.find((o) => o.node.ariaChecked === "true");
+    group.dataset.motionUntil = String(Date.now() + 280);
     mark(value);
     node.focus();
     try {
@@ -116,7 +118,13 @@ function choose(group, options, current, change) {
     }
   };
   const mark = (value) => {
-    const chosen = options.some((o) => o.value === value);
+    const index = options.findIndex((o) => o.value === value);
+    const chosen = index !== -1;
+    if (group.classList.contains("seg")) {
+      group.style.setProperty("--seg-count", Math.max(1, options.length));
+      group.style.setProperty("--seg-index", Math.max(0, index));
+      group.style.setProperty("--seg-visible", chosen ? 1 : 0);
+    }
     for (const [i, o] of options.entries()) {
       o.node.ariaChecked = String(o.value === value);
       o.node.tabIndex = (chosen ? o.value === value : i === 0) ? 0 : -1;

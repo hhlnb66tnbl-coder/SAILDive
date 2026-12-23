@@ -12,6 +12,7 @@ const {
   ClipboardItem,
   nativeImage,
   shell,
+  dialog,
 } = require("electron");
 // The request must survive failed session detection. Exit before registering
 // provider handlers or loading saved auto-listen preferences on any fallback.
@@ -19,6 +20,15 @@ const waylandOnly = process.env.OPENSKY_WAYLAND_LOCAL === "1";
 const linux = process.platform === "linux";
 const driver = linux ? require("./linux").linux() : require("./native");
 const { wayland } = driver;
+// Keep the installed app identity/data folder for compatibility while
+// displaying the customized product name in native windows and menus.
+if (process.platform === "win32") {
+  const userData = app.getPath("userData");
+  const sessionData = app.getPath("sessionData");
+  app.setName("SAILDive");
+  app.setPath("userData", userData);
+  app.setPath("sessionData", sessionData);
+}
 if (waylandOnly && !wayland) {
   console.error(
     "OPENSKY_WAYLAND_LOCAL requires a niri or Sway Wayland session.",
@@ -53,6 +63,7 @@ const {
   transcribe,
   endpoint,
   usePackagedWhisper,
+  useAsrConfirmation,
   WhisperUnavailable,
 } = require("./local-services");
 const { WhisperServer } = require("./whisper");
@@ -241,9 +252,48 @@ const packagedPrograms = (name) =>
         name,
         (mac ? "mac" : "win") + "-" + process.arch,
       );
+// Chinese defaults to SenseVoice, falling back to the old X-ASR and Whisper
+// installs when a model is missing. Other languages keep the Whisper model
+// they used before. To force a backend set OPENSKY_ASR_BACKEND or create
+// %APPDATA%\Opensky\asr.json: {"backend":"whisper"|"xasr"|"sensevoice"}.
+function asrBackendChoice() {
+  if (process.env.OPENSKY_ASR_BACKEND) return process.env.OPENSKY_ASR_BACKEND;
+  try {
+    const saved = JSON.parse(
+      fs.readFileSync(path.join(app.getPath("userData"), "asr.json"), "utf8"),
+    );
+    if (typeof saved?.backend === "string" && saved.backend)
+      return saved.backend;
+  } catch {}
+  return languageCode(config.language) === "zh-Hans" ? "auto" : "whisper";
+}
+// A medium-confidence phonetic repair is never acted on without asking.
+// This is Chinese-only (the corrector only runs for zh-Hans).
+useAsrConfirmation(async (fix, signal) => {
+  if (!bar || bar.isDestroyed() || signal?.aborted) return "cancel";
+  try {
+    const { response } = await dialog.showMessageBox(bar, {
+      type: "question",
+      noLink: true,
+      title: "确认语音识别",
+      message: "你是说“" + fix.suggestion + "”吗？",
+      detail:
+        "我听到的是“" + fix.text + "”。只有选择“使用建议”才会按建议执行。",
+      buttons: ["使用建议", "按原文继续", "取消"],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    if (signal?.aborted) return "cancel";
+    return response === 0 ? "accept" : response === 1 ? "reject" : "cancel";
+  } catch {
+    return "reject";
+  }
+});
 function packagedWhisper() {
   if (linux || process.env.OPENSKY_WHISPER_PORT) return;
-  const server = new WhisperServer(packagedPrograms("whisper"));
+  const server = new WhisperServer(packagedPrograms("whisper"), {
+    backend: asrBackendChoice(),
+  });
   server.incomplete = !server.available();
   // From source, people may not have built it. An installed app always has it.
   if (server.incomplete && !app.isPackaged) return;
@@ -1445,7 +1495,56 @@ function cancel({ keepWarm = true } = {}) {
   ui("cancel");
   if (!numbers.active) clearOverlay();
 }
+// A stale target invalidates the rest of its command, not the microphone
+// session. Never replay the command or continue dependent steps automatically.
+function skipFailedOperation(message) {
+  const original = originals.get(message) || message;
+  const changedTarget = ["Paused · The target changed. Ask again.",
+    "Display changed. Ask again.", "Paused · Waiting for a new screen."].includes(original);
+  // An explicit Stop has no message. A real microphone fault still has to
+  // release the broken stream; an ordinary AI or desktop failure does not.
+  if (provider() !== "deepseek" || lesson || setup?.trial || !message ||
+      /microphone|麦克风|麥克風|미크로폰|마이크/i.test(original) ||
+      (!voice && !changedTarget)) return false;
+  request = undefined;
+  acted = false;
+  if (!voice) {
+    stop();
+    end("note", tr("Target changed. Request skipped."));
+    return true;
+  }
+  candidate = undefined;
+  numbers.clear();
+  shortcuts.reset();
+  clearTimeout(idleTimer);
+  clearTimeout(escapeTimer);
+  cancel({ keepWarm: true });
+  // The previous client may have closed itself on error. A fresh local
+  // transcription client receives the existing microphone's next audio blocks.
+  live?.close();
+  live = null;
+  busy = false;
+  if (holding === "interrupted") holding = "clicked";
+  visibility?.cancelFocus?.();
+  visibility?.restore(false);
+  try {
+    connect();
+  } catch (error) {
+    stop();
+    problem(error.message);
+    return true;
+  }
+  presence?.setToolTip(listeningTip());
+  watchEscape();
+  const text = changedTarget
+    ? tr("Target changed. Request skipped. Listening.")
+    : tr("{reason} · Listening", { reason: tr(original) });
+  end("skipped", text);
+  ui("busy", false);
+  return true;
+}
 function stop(message = "") {
+  if (message && skipFailedOperation(message)) return;
   const blocked = message && guard.blocked && guard.reason;
   windowOnly.clear();
   candidate = undefined;
@@ -1466,7 +1565,7 @@ function stop(message = "") {
   voice = busy = holding = false;
   visibility?.cancelFocus?.();
   visibility?.restore(false);
-  presence?.setToolTip("Opensky");
+  presence?.setToolTip("SAILDive");
   globalShortcut.unregister("Escape");
   ui("reset");
   if (blocked) {
@@ -1480,6 +1579,13 @@ function listeningTip() {
     : tr("Opensky · Listening");
 }
 function finish(message, kind = "done") {
+  // A result that lost its target must not leave the microphone waiting on
+  // a Carry on notice, even when earlier actions have already completed.
+  if (guard.lost && !guard.blocked &&
+      skipFailedOperation("Paused · The target changed. Ask again.")) return;
+  if (voice && (guard.unverified || guard.unverifiedClick) &&
+      skipFailedOperation("Couldn’t confirm the result.")) return;
+  if (voice && kind === "paused" && skipFailedOperation(message)) return;
   if (guard.unverified || guard.unverifiedClick) {
     kind = "notice";
     // It held the rest back, because the keys would have gone somewhere else.
@@ -1516,7 +1622,7 @@ function finish(message, kind = "done") {
   guard.reset(numbers.active, { keepWarm: true });
   restPointer();
   visibility?.restore();
-  presence?.setToolTip(voice ? listeningTip() : "Opensky");
+  presence?.setToolTip(voice ? listeningTip() : "SAILDive");
   disarm();
   voiceHandoff = undefined;
   busy = false;
@@ -1683,6 +1789,7 @@ async function captureMedia(kind, arg) {
       arg,
       windowOnly: windowOnly.active,
       fresh: driver.gnome && kind === "record",
+      maximum: windows && provider() === "deepseek" ? 2560 : 1440,
     });
   });
 }
@@ -1718,9 +1825,11 @@ async function showPointer({ x, y }, point, bounds) {
   clearTimeout(pointerTimer);
   clearTimeout(clearMarks);
   if (!overlay.isVisible()) overlay.setBounds(shared().bounds);
-  pointing = true;
-  overlay.setContentProtection(true);
-  marks.show();
+  if (!pointing) {
+    pointing = true;
+    overlay.setContentProtection(true);
+  }
+  if (!overlay.isVisible()) marks.show();
   const slow = !!config.slow;
   sendMark({ action: "pointer", x, y, slow }, windows && point, bounds);
   await delay(slow ? 720 : 220);
@@ -1735,6 +1844,7 @@ function restPointer() {
   pointerTimer = setTimeout(clearOverlay, 900);
 }
 async function openProgram(name) {
+  if (process.platform === "win32" && name === "browser") name = "edge";
   if (folders.includes(name)) {
     const error = await shell.openPath(app.getPath(name));
     if (error) throw Error("Could not open the " + name + " folder.");
@@ -2174,6 +2284,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
         settle: true,
         hand,
         target: before.target,
+        area: before.area?.nearClick ? before.area : undefined,
         // A Linux scroll belongs to the pane under the shared pointer.
         // Keep checking it while waiting for that pane to finish moving.
         checkTakeover: !ownPointer && a === "scroll" ? check : null,
@@ -2261,7 +2372,8 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
         visibility.park(windows ? screen.screenToDipPoint(at) : at)
       )
         await delay(35);
-      if (a.includes("click") && !localOnly) await guard.recheck(before, s);
+      if (a.includes("click") && !localOnly)
+        await guard.recheck(before, s, check);
       const send = (place) => {
         checkCapture?.();
         checkDisplay();
@@ -2302,7 +2414,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
           (i === frames ||
             (Math.abs(p.x - next.x) <= clickPatch.width / 2 &&
               Math.abs(p.y - next.y) <= clickPatch.height / 2));
-        if (landing) await guard.recheck(before, s);
+        if (landing) await guard.recheck(before, s, check);
         await check();
         last = landing ? p : next;
         await driver.move(compositor ? last : screen.dipToScreenPoint(last));
@@ -2319,7 +2431,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
       }
       if (a.includes("click")) {
         if (!p && !localOnly) {
-          await guard.recheck(before, s);
+          await guard.recheck(before, s, check);
           await check();
         }
         await clicking(last);
@@ -3399,10 +3511,11 @@ else
     });
     overlay.setIgnoreMouseEvents(true);
     if (process.platform === "win32") {
-      overlay.setContentProtection(true);
-      const needed = !driver.leftOut(overlay.getNativeWindowHandle());
-      overlay.setContentProtection(false);
-      unseen = new Unseen({ win: overlay, needed, showing: () => pointing });
+      unseen = new Unseen({
+        win: overlay,
+        needed: () => !driver.leftOut(overlay.getNativeWindowHandle()),
+        showing: () => pointing,
+      });
     }
     bar = windowFor("bar", compact);
     toBar = mail(bar.webContents);
