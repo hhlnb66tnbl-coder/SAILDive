@@ -15,6 +15,7 @@ let prefs,
   // voice session that is starting here.
   mode = "idle",
   said = "",
+  transcript = "",
   hint = "",
   over = false,
   voice = false,
@@ -42,7 +43,7 @@ function wantedWidth() {
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
   if (mode === "idle" && (!hint || input.value))
     return over || input.value ? 320 : 240;
-  if (mode === "listening" && !said) return 190;
+  if (mode === "listening" && !said && !transcript) return 190;
   const style = getComputedStyle(input);
   measure.font = style.font || style.fontSize + " sans-serif";
   const extra = { listening: 180, paused: 88 + $("carry").offsetWidth };
@@ -50,7 +51,7 @@ function wantedWidth() {
     400,
     Math.max(
       220,
-      Math.ceil(measure.measureText(said || hint).width) + (extra[mode] || 118),
+      Math.ceil(measure.measureText(transcript || said || hint).width) + (extra[mode] || 118),
     ),
   );
 }
@@ -103,6 +104,73 @@ function setRoom() {
 setRoom();
 screen.addEventListener?.("change", fit);
 
+// Keep recognised speech separate from changing tool and model status.
+const wordViewport = $("word-viewport"), wordTrack = $("word-track");
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+let shownTranscript = null, shownGraphemes = [], wordLayoutFrame;
+function alignTranscript() {
+  if (wordLayoutFrame) return;
+  wordLayoutFrame = requestAnimationFrame(() => {
+    wordLayoutFrame = undefined;
+    if (!transcript || !wordViewport.clientWidth) return;
+    const room = wordViewport.clientWidth;
+    const width = wordTrack.scrollWidth;
+    wordViewport.classList.toggle("overflowed", width > room + 1);
+    // Short utterances grow around the centre. Once full, retain the right edge.
+    const offset = width <= room ? (room - width) / 2 : room - width;
+    wordTrack.style.transform = `translateX(${offset}px)`;
+  });
+}
+new ResizeObserver(alignTranscript).observe(wordViewport);
+function renderWords() {
+  const visible = mode !== "idle" && !!transcript;
+  const words = $("words"), state = $("work-state");
+  words.hidden = mode === "idle" || (mode === "listening" && !said && !transcript);
+  words.classList.toggle("transcript", visible);
+  state.hidden = !visible || mode === "listening" || !said;
+  state.textContent = state.hidden ? "" : said;
+  if (!visible) {
+    if (shownTranscript !== null || wordTrack.textContent !== said) wordTrack.textContent = said;
+    shownTranscript = null;
+    shownGraphemes = [];
+    words.removeAttribute("title");
+    wordTrack.removeAttribute("aria-label");
+    wordTrack.style.removeProperty("transform");
+    wordViewport.classList.remove("overflowed");
+    return;
+  }
+  if (shownTranscript !== transcript) {
+    const first = shownTranscript === null;
+    const next = Array.from(graphemes.segment(transcript), part => part.segment).slice(-240);
+    if (!first && transcript.startsWith(shownTranscript)) {
+      const appended = Array.from(graphemes.segment(transcript.slice(shownTranscript.length))).length;
+      const expired = Math.min(shownGraphemes.length, Math.max(0, shownGraphemes.length + appended - next.length));
+      if (expired) {
+        shownGraphemes.splice(0, expired);
+        for (let index = 0; index < expired; index++) wordTrack.firstChild.remove();
+      }
+    }
+    let shared = 0;
+    while (shared < shownGraphemes.length && shared < next.length && shownGraphemes[shared] === next[shared]) shared++;
+    if (first) {
+      wordTrack.replaceChildren();
+      wordTrack.style.transform = `translateX(${wordViewport.clientWidth / 2}px)`;
+      wordTrack.getBoundingClientRect();
+    } else {
+      while (wordTrack.childNodes.length > shared) wordTrack.lastChild.remove();
+    }
+    const added = next.slice(shared);
+    wordTrack.append(...added.map((text, index) => h("span.speech-glyph", {
+      style: `animation-delay: ${Math.min(index * 16, 160)}ms`,
+      "aria-hidden": "true",
+    }, text)));
+    shownTranscript = transcript;
+    shownGraphemes = next;
+    wordTrack.setAttribute("aria-label", transcript);
+    words.title = transcript;
+  }
+  alignTranscript();
+}
 function announce(text) {
   if ($("live").textContent !== text) $("live").textContent = text;
 }
@@ -118,7 +186,7 @@ function refresh() {
     idle && (over || typed || !$("settings").hidden),
   );
   panel.classList.toggle("listening", mode === "listening");
-  panel.classList.toggle("heard", mode === "listening" && !!said);
+  panel.classList.toggle("heard", mode === "listening" && !!(said || transcript));
   input.hidden = !idle;
   const hasReply = !$("sheet").hidden && $("sheet").dataset.kind === "reply";
   input.placeholder = lesson
@@ -131,8 +199,7 @@ function refresh() {
   closeReply.hidden = !!lesson || !hasReply || !idle || running;
   closeReply.title = tr("Close");
   closeReply.setAttribute("aria-label", closeReply.title);
-  $("words").hidden = idle || (mode === "listening" && !said);
-  $("words").textContent = said;
+  renderWords();
   $("rec").hidden = !recording;
   $("wave").hidden = mode !== "listening";
   const gear = $("gear");
@@ -323,6 +390,7 @@ function fail(e) {
 }
 function finish({ kind, text, notice: problem }) {
   clearTimeout(startErrorTimer);
+  if (kind !== "paused") transcript = "";
   if (kind === "skipped") {
     closeSheet();
     waiting = false;
@@ -390,6 +458,7 @@ function releaseDisplay() {
   current?.getTracks().forEach((t) => t.stop());
 }
 function reset() {
+  transcript = "";
   version++;
   releaseDisplay();
   clearTimeout(audioTimer);
@@ -529,7 +598,7 @@ async function listenOnOpen() {
 // Typing instead of speaking goes into the bar and stops listening.
 function typeInstead(e) {
   const paused = mode === "paused";
-  if (!waiting && !paused && !(mode === "listening" && !said)) return;
+  if (!waiting && !paused && !(mode === "listening" && !said && !transcript)) return;
   if (e.metaKey || e.ctrlKey || e.altKey || [...e.key].length !== 1) return;
   if (e.key === " " && e.target.closest?.("button")) return;
   e.preventDefault();
@@ -772,7 +841,10 @@ sky.on("ui", async (name, data) => {
       show("working", data);
       break;
     case "listening":
-      if (voice) show("listening");
+      if (voice) {
+        transcript = "";
+        show("listening");
+      }
       break;
     case "answering": {
       clearTimeout(startErrorTimer);
@@ -785,7 +857,14 @@ sky.on("ui", async (name, data) => {
     case "partial":
       if (mode === "listening") {
         waiting = false;
-        said = data;
+        transcript = data;
+        refresh();
+      }
+      break;
+    case "transcript":
+      if (voice) {
+        transcript = data;
+        waiting = false;
         refresh();
       }
       break;

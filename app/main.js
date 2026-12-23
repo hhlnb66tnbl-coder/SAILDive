@@ -315,6 +315,7 @@ const status = (text) => {
 };
 // Show how a request ended: “done”, “reply”, “paused”, “missed” or “notice”.
 function end(kind, data) {
+  clearBarCaptureProtection();
   ui("end", {
     kind,
     ...(kind === "notice" ? { notice: data } : { text: data }),
@@ -1567,6 +1568,7 @@ function stop(message = "") {
   visibility?.restore(false);
   presence?.setToolTip("SAILDive");
   globalShortcut.unregister("Escape");
+  clearBarCaptureProtection();
   ui("reset");
   if (blocked) {
     request = null;
@@ -1991,6 +1993,7 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
     return await execute(steps, localOnly, resolveStep, checkCapture);
   } finally {
     if (executing === token) executing = undefined;
+    if (windows && voice && token === epoch && !reviewing() && barExcluded()) visibility.restore(false);
   }
 }
 // The same without waiting, or null. Only Windows can tell at once.
@@ -2305,7 +2308,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
       continue;
     }
     if (a === "copy_region") {
-      if (visibility.park()) await delay(55);
+      if (!barExcluded() && visibility.park()) await delay(55);
       await check();
       const data = await media("crop", s);
       await check();
@@ -2520,6 +2523,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
     if (a === "type") guard.wrote(s.text);
     if (!localOnly) await delay(config.slow ? 250 : 55);
     await verify();
+    if (windows && voice && token === epoch && !reviewing() && barExcluded()) visibility.restore(false);
     if (guard.unverified) break;
   }
   return result;
@@ -2528,6 +2532,15 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
 let chosen = "";
 function configured() {
   return Boolean(config.provider || availableKey(config, providerEnv));
+}
+// Windows can exclude the visible command bar from screen capture. If the OS
+// cannot confirm that exclusion, keep the existing safe hide-before-capture path.
+function barExcluded() {
+  return windows && bar && !bar.isDestroyed() && driver.leftOut(bar.getNativeWindowHandle());
+}
+function clearBarCaptureProtection() {
+  if (windows && bar && !bar.isDestroyed() && bar.isContentProtected())
+    bar.setContentProtection(false);
 }
 function connect() {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
@@ -2564,7 +2577,19 @@ function connect() {
   // Only when a request is on its way. While somebody is still talking, the
   // bar stays, with Stop in reach.
   function prepare() {
-    if (!reviewing() && visibility.park()) {
+    if (reviewing()) return;
+    if (windows && voice && !bar.isDestroyed()) {
+      if (!bar.isContentProtected()) {
+        bar.setContentProtection(true);
+        // Let the next desktop composition apply the new capture affinity.
+        settled = delay(55);
+      }
+      if (barExcluded()) {
+        visibility.restore(false);
+        return;
+      }
+    }
+    if (visibility.park()) {
       presence?.setToolTip(voice ? listeningTip() : tr("Opensky · Working"));
       settled = delay(55);
     }
@@ -2597,6 +2622,7 @@ function connect() {
     // Only current, final local transcripts reach this hook. Consume Stop
     // before remembering a request, running a workflow or taking a picture.
     workflow: (text) => {
+      ui("transcript", text);
       if (spokenStop(text)) {
         stop();
         return tr("Stopped");
@@ -2689,6 +2715,7 @@ function connect() {
         // New speech interrupts the previous task before it can finish and
         // return the bar. Restore it without taking the keyboard back.
         handBack();
+        clearBarCaptureProtection();
         visibility?.restore();
       }
       busy = true;

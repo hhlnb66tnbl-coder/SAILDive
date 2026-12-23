@@ -224,3 +224,14 @@
 #settings { width: 352px; max-width: none; }
 .settings-page { transform-origin: center top; }
 .settings-exit { position: absolute; box-sizing: border-box; left: 0; width: 352px; padding: 4px 16px 8px; pointer-events: none; overflow: hidden; }
+
+/* Live speech remains in the bar through the task, above a quiet status line. */
+#words { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+#word-viewport { display: block; position: relative; min-width: 0; height: 20px; overflow: hidden; }
+#word-track { display: block; overflow: hidden; text-overflow: ellipsis; }
+#words.transcript #word-track { position: absolute; left: 0; top: 0; width: max-content; max-width: none; overflow: visible; white-space: pre; display: flex; align-items: center; transition: transform 400ms cubic-bezier(.22,.72,.19,1); }
+#words.transcript #word-viewport.overflowed { mask-image: linear-gradient(to right, transparent, black 18px, black); }
+#work-state { color: var(--color-text-3); font-size: 10px; line-height: 12px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.speech-glyph { display: inline-block; white-space: pre; animation: speech-rise 460ms cubic-bezier(.22,.72,.19,1) both; }
+@keyframes speech-rise { from { opacity: 0; transform: translateY(8px); filter: blur(4px); } to { opacity: 1; transform: translateY(0); filter: blur(0); } }
+@media (prefers-reduced-motion: reduce) { #words.transcript #word-track { transition: none; } .speech-glyph { animation: none; } }

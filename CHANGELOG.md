@@ -1,5 +1,11 @@
 # Changelog
 
+## Persistent voice transcript
+
+- Keep the recognized utterance visible through the current voice task and display tool status separately.
+- Render partial and final transcription as a centered, smoothly advancing text track with new graphemes rising into focus and older text fading off the left edge.
+- On supported Windows desktops, exclude the live bar from screen capture while preserving the existing target-overlap and capture-failure protection.
+
 ## Windows native identity
 
 - Give the Windows build its own SAILDive executable, product metadata, AppUserModelID and profile directory.
