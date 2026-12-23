@@ -1,5 +1,7 @@
 # Opensky roadmap
 
+> **Upstream roadmap:** The version history, priorities and release links below refer to OpenSky. SAILDive's current source preview changes are in [CHANGELOG.md](CHANGELOG.md); see the [release validation checklist](docs/saildive-release-checklist.md) for the fork's outstanding verification work.
+
 **First, make everyday commands dependable.** You should be able to install Opensky, open an app, scroll a page, type in the intended window and stop the moment you take over. A missed command is frustrating. A command that reaches the wrong window can do harm. We fix that risk first.
 
 Until 31 December 2026, we’re focusing on fixing bugs instead of adding new features. [Here’s why, and how you can help](ANNOUNCEMENT.md).

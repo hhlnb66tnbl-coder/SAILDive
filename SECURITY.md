@@ -1,5 +1,7 @@
 # Security and privacy
 
+> **SAILDive fork note:** This document retains OpenSky's original safety architecture and upstream reporting instructions. For a vulnerability specific to SAILDive, use this repository's private security reporting channel if enabled. If unavailable, ask the fork maintainer for a private reporting route without exposing details in public. For upstream issues, use the original contact below.
+
 [Report a vulnerability privately on GitHub](https://github.com/saadkamal/opensky/security/advisories/new). Include the version, your desktop setup, steps to reproduce the problem with sample data and the likely impact. Keep keys, recordings, personal screenshots and exploit details out of public issues. Security fixes target the latest release.
 
 Use that channel for suspected approval bypasses, unintended data sharing, exposed credentials or compromised downloads. If a key was exposed, revoke it at the provider. Never send the key in a report. The [maintainer](GOVERNANCE.md) will follow up privately, verify the affected versions and coordinate a fix and disclosure with the reporter. Please wait for coordinated disclosure before publishing details.

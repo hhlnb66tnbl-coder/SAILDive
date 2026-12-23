@@ -1,0 +1,50 @@
+name: "🐞 SAILDive Windows 问题反馈"
+description: "报告本分支的中文语音、目标定位、连续执行或 Windows 界面问题。"
+title: "[SAILDive] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        仅使用无敏感数据的测试窗口复现。不要发布 API Key、私人截图、原始录音或含个人信息的日志。安全漏洞请先看 SECURITY.md，不在公开 Issue 中披露细节。
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与环境
+      description: "SAILDive 源码 commit、Windows 版本、架构、显示器数量与缩放比例。"
+      placeholder: "9c7c3ac / Windows 11 x64 / 单屏 125%"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题分类
+      options:
+        - 中文语音识别
+        - 目标定位或动态画面
+        - 连续执行或恢复监听
+        - Windows 快捷键或窗口
+        - 安装及启动
+        - 界面
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: backend
+    attributes:
+      label: AI 连接和语音后端（如适用）
+      description: "仅填写公开的服务商、模型名称和后端名称，不要贴密钥。"
+      placeholder: "DeepSeek / 模型名 / SenseVoice"
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最短复现步骤
+      description: "区分文字输入与语音输入，用虚构内容描述。"
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期与实际结果
+      description: "最后出现的状态、是否偶发、Stop 是否停止后续输入。"
+    validations:
+      required: true

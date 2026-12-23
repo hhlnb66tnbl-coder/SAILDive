@@ -1,10 +1,24 @@
-# SAILDive
+# SAILDive · 航行游
+
+中文 | [English](README.en.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **面向 Windows 11 的 AI 桌面自动化工具。** SAILDive 基于 [OpenSky v0.9.9](https://github.com/saadkamal/opensky/tree/v0.9.9) 的开源代码，围绕中文语音控制、识别定位、连续工作和交互体验进行了改进。本仓库为独立社区衍生项目，由 `hhlnb66tnbl-coder` 维护。
 
 > 当前为源代码预览版（基于 0.9.9）。实际改进在 Windows 11 上开发和测试。其他操作系统、全新的 Windows 安装包和各云模型的兼容性仍待验证。
+
+## 先从这里开始
+
+| 我想…… | 入口 |
+| --- | --- |
+| 体验源码版、完成首次验证 | [Windows 快速上手](docs/saildive-start.md) |
+| 改善中文语音识别 | [语音后端配置](docs/saildive-asr.md) |
+| 了解这次与 OpenSky 的差别 | [变更记录](CHANGELOG.md) |
+| 反馈定位、语音或界面问题 | [SAILDive Issues](https://github.com/hhlnb66tnbl-coder/SAILDive/issues) |
+| 一起验证后续安装包 | [发布验证清单](docs/saildive-release-checklist.md) |
+
+**发布状态：** 目前只有源代码预览版，不是面向普通用户的一键安装包。Windows 11 x64 是本分支的开发目标；全新电脑上的安装、不同显示器与缩放比例、不同模型的兼容性均需要更多验证。macOS / Linux 代码继承自上游，不代表本分支已完成适配。
 
 ## 改进内容
 
@@ -27,6 +41,7 @@
 ```powershell
 git clone https://github.com/hhlnb66tnbl-coder/SAILDive.git
 cd SAILDive
+node scripts/check-lockfile.js
 npm ci --ignore-scripts
 node node_modules/electron/install.js
 npm start
@@ -50,6 +65,15 @@ node --test test/precision-upgrade.test.js test/target-check.test.js test/voice-
 
 这些回归用例使用模拟数据和驱动。完整上游测试可通过 `npm test` 运行。由于桌面自动化存在识别误差，涉及账号、购买、发送、移动、删除等操作请使用测试数据并保留操作确认。按 Stop 可以停止当前任务。
 
+## 隐私与控制权
+
+- 本地语音识别不等于全部任务离线。选用云端模型时，命令和屏幕内容可能发送给所选服务商；请在设置中确认连接方式和语音处理方式。
+- 先用空白记事本或无敏感信息的测试页面体验，核对目标后再进行实际操作。敏感操作保留确认；Stop 可以取消后续操作，但不能撤销已经执行的点击或输入。
+- 截图中的动画变化不应代替目标身份验证。目标被替换、用户接管或结果无法确认时应停止当次操作，而不是盲目重试。
+- 本仓库不附带用户录音、真实密钥或模型权重。请勿将这些内容贴到 Issues 或提交到 Git。
+
+更多见 [安全说明](SECURITY.md)。本分支问题请在 SAILDive 仓库反馈；上游贡献与公告仍属于 OpenSky 项目。
+
 ## 致谢与许可证
 
 SAILDive 的原始代码来自 [OpenSky](https://github.com/saadkamal/opensky)，感谢 Saad Kamal 和全部 OpenSky 贡献者。保留原始 Git 历史及 [MIT 许可证](LICENSE)。上游项目文档也保留在仓库中，原始简介见 [README.upstream.md](README.upstream.md)。可选模型、语音引擎和依赖分别遵循其自身许可证。
@@ -58,6 +82,6 @@ SAILDive 的原始代码来自 [OpenSky](https://github.com/saadkamal/opensky)�
 
 ---
 
-## English overview
+## English
 
-SAILDive is an independent, Windows-focused fork of OpenSky v0.9.9. It improves Chinese CPU speech recognition, DeepSeek screenshot resolution and target checking, continuous listening after recoverable failures, Windows shortcuts, Edge launching, and a light sky-blue UI with animated settings. The current release is a source preview. See the changelog and speech setup guide for details. Original OpenSky contributors retain their copyright under the MIT license.
+For a full English introduction, setup instructions, limitations and acknowledgements, see [README.en.md](README.en.md).

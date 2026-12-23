@@ -1,5 +1,7 @@
 # Maintaining Opensky together
 
+> **Upstream governance:** This original document describes the OpenSky project and its maintainer. SAILDive is an independent community fork maintained separately; this document does not imply that Saad Kamal maintains or endorses SAILDive.
+
 Hi, I’m [Saad Kamal](https://github.com/saadkamal). Thank you to everyone who’s helped build Opensky so far. When you narrow down a bug to a single keypress, translate a setup guide or come back after a release to confirm a fix, you make Opensky better for the next person who tries it.
 
 **Next year, I’d love to bring some of you into a core team.** I’ll set up a Discord server where we can get to know each other and work together. Until 31 December 2026, we’re [focusing on fixing bugs](ANNOUNCEMENT.md) so that Opensky is stable first.

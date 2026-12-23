@@ -1,5 +1,7 @@
 # Contributing to Opensky
 
+> **SAILDive fork note:** For issues introduced by SAILDive, file a reproducible report in the [SAILDive issue tracker](https://github.com/hhlnb66tnbl-coder/SAILDive/issues). The original OpenSky contribution guidance below remains applicable to contributions to the upstream project; it is not a request to send fork-specific issues to its maintainer.
+
 If a click lands a few pixels off on your display or Opensky cuts you off mid-sentence, I’d like to hear about it. A [bug report](https://github.com/saadkamal/opensky/issues/new?template=bug.yml) with a command I can try is a good place to start.
 
 ## What helps most right now
